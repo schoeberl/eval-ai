@@ -34,13 +34,13 @@ For real-time systems, correctness also includes predictable cycle-level
 behavior. This paper investigates whether an AI coding agent can generate
 synthesizable Chisel hardware from explicit functional and timing contracts.
 The proposed evaluation combines independent cycle-level reference models,
-deterministic and randomized simulation, mutation testing, and synthesis. A
-pilot study progresses from an arbiter and bounded FIFO through a scheduled
-network interface, static router, queued crossbar, and two read/write memory
+deterministic and randomized simulation, deliberate fault injection, and
+synthesis. The evaluated artifact progresses from an arbiter and bounded FIFO
+through a scheduled network interface, static router, queued crossbar, and two read/write memory
 NoCs, culminating in a registered 4$\times$4 mesh with 12 processors and four
 memories. The seven generated designs pass 34 simulator-backed tests, including
 15,400 randomized cycles, and the checkers detect seven deliberately faulty
-mutants. Per-output TDM tables permit 11 packets and nine links to be active
+variants. Per-output TDM tables permit 11 packets and nine links to be active
 concurrently in the mesh trace. A distributed dot product uses all processors
 and memories and returns the expected result after 219 cycles. Verilator accepts every
 emitted SystemVerilog design, and generic plus iCE40-targeted Yosys synthesis
@@ -97,7 +97,7 @@ and debugging among agents \cite{tsai:rtlfixer:2024,zhao:mage:2025}.
 These feedback loops motivate our repair protocol, but a testbench supplied to
 the generator can also become part of the synthesis strategy. We therefore
 record first-pass and repaired outcomes separately and isolate implementation,
-reference-model, and mutant generation contexts.
+reference-model, and fault-injection contexts.
 
 Most of this literature targets Verilog. Chisel instead embeds parameterized
 hardware construction in Scala \cite{chisel:dac2012}, giving an agent both Scala
@@ -112,11 +112,12 @@ cycle schedule over parameterized designs.
 Simulation-based pass rates are meaningful only to the extent that the
 testbench captures the specification. AssertLLM explores the complementary use
 of LLMs to translate complete specifications into hardware assertions
-\cite{yan:assertllm:2025}. In this pilot we avoid claiming proof and instead
+\cite{yan:assertllm:2025}. Here we avoid claiming proof and instead
 combine manually reviewable cycle contracts, independent executable models,
-seeded random traces, and deliberately faulty mutants. Mutation detection does
-not establish correctness, but it tests whether the checker rejects plausible
-temporal faults rather than merely accepting the generated implementation.
+seeded random traces, and deliberately faulty variants. Detecting these
+injected faults does not establish correctness, but it tests whether the
+checker rejects plausible temporal faults rather than merely accepting the
+generated implementation.
 
 \subsection{Time-Predictable Interconnect}
 Time-predictable NoCs replace dynamic arbitration with static schedules. S4NoC
@@ -142,23 +143,23 @@ than reusing the implementation logic.
 Validation has five layers. First, directed traces cover reset, wraparound,
 idle inputs, and continuously asserted requests. Second, seeded randomized
 traces exercise combinations of requests reproducibly. Third, deliberately
-faulty mutants evaluate whether the checker detects plausible scheduling bugs.
+faulty variants evaluate whether the checker detects plausible scheduling bugs.
 Fourth, Chisel elaboration and Verilator linting check the generated
 SystemVerilog. Fifth, generic and iCE40-targeted Yosys synthesis test whether
 each design survives logic lowering and technology mapping. Later experiments
 will add coverage measurements, broader parameter sweeps, and FPGA
 place-and-route results.
 
-Controlled runs isolate design, checker, and mutant generation and withhold
+Controlled runs isolate design, checker, and fault-variant generation and withhold
 public implementations. An accompanying protocol specifies 20 fresh contexts
 per task, two repairs, fixed seeds, and Wilson intervals; these repeated runs
-are not pilot results.
+are not results of the present evaluation.
 
 \subsection{Component Progression}
 The benchmark progresses from an arbiter and FIFO through scheduled network
 components to single- and multi-hop memory NoCs. Each stage must meet its
 contract before integration. Metrics include compilation, tests, repairs,
-mutant detection, latency, jitter, area, and frequency.
+injected-fault detection, latency, jitter, area, and frequency.
 
 \subsection{\texorpdfstring{4$\times$4}{4x4} Demonstrator}
 Figure~\ref{fig:mesh-setup} shows the implemented system.
@@ -279,14 +280,13 @@ processor endpoint, all memories, both transaction directions, and paths of
 different lengths without assuming shared caches or atomic operations.
 
 \section{Results}
-The pilot uses Chisel 7.7.0, Scala 2.13.18, Verilator 5.050, Yosys 0.67, and
+The evaluation uses Chisel 7.7.0, Scala 2.13.18, Verilator 5.050, Yosys 0.67, and
 deterministic random seeds. Table~\ref{tab:validation} summarizes the tests. All
 34 pass. The randomized cycles include unit-length schedules and
-non-power-of-two sizes. The arbiter mutant skips a client, the FIFO mutant wraps
-a pointer early, and each earlier network-path mutant incorrectly stops
-schedule time when idle. The memory NoC mutant instead stops the schedule under
-response backpressure. The mesh mutant freezes the shared phase while a packet
-is active. The independent checkers detect all seven mutants. Both memory-NoC
+non-power-of-two sizes. The injected cases cover an arbiter that skips a client,
+an early-wrapping FIFO pointer, network schedules that stop while idle or under
+response backpressure, and a mesh phase that freezes while a packet is active.
+The independent checkers detect all seven faulty variants. Both memory-NoC
 tests stall response consumers and check their stated round-trip bounds.
 
 \begin{table}[htbp]
@@ -295,7 +295,7 @@ tests stall response consumers and check their stated round-trip bounds.
   \centering
   \begin{tabular}{lrrl}
     \hline
-    Component & Directed & Random cycles & Mutant \\
+    Component & Directed & Random cycles & Fault \\
     \hline
     TDMA arbiter & 2 & 1000 & Detected \\
     Bounded FIFO & 2 & 2000 & Detected \\
@@ -376,7 +376,7 @@ not a claim of application-level worst-case optimality.
 \section{Discussion}
 Simulation cannot establish correctness for untested traces or parameter
 values. A test can also share the same misunderstanding as the generated
-design. Independent reference models, mutation testing, seeded traces, and
+design. Independent reference models, injected-fault testing, seeded traces, and
 explicit contracts reduce this risk but do not eliminate it. The final study
 must therefore report the exact tested configurations and avoid the language
 of proof.
@@ -390,7 +390,7 @@ case study rather than a model evaluation.
 \section{Conclusion}
 This paper proposes cycle-level time predictability as an evaluation dimension
 for AI-generated hardware. Seven Chisel components pass directed, randomized,
-and mutation-oriented simulation, lint without errors, and complete generic and
+and fault-injection simulation, lint without errors, and complete generic and
 iCE40-targeted synthesis. The 4$\times$4 memory mesh additionally executes a
 12-processor dot product and satisfies its 30-cycle transaction bound in the
 tested traces. The next steps are execution of the controlled repeated-generation
