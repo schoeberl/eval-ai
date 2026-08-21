@@ -6,6 +6,7 @@
 \usepackage{graphicx}
 \usepackage{textcomp}
 \usepackage{xcolor}
+\usepackage{balance}
 \usepackage[hidelinks]{hyperref}
 
 \title{Prompt-to-Predictable RTL: Evaluating AI-Generated
@@ -33,13 +34,13 @@ behavior. This paper investigates whether an AI coding agent can generate
 synthesizable Chisel hardware from explicit functional and timing contracts.
 The proposed evaluation combines independent cycle-level reference models,
 deterministic and randomized simulation, mutation testing, and synthesis. A
-pilot study applies the method to a non-work-conserving time-division
-multiplexing arbiter and a bounded FIFO with explicit boundary timing. The
-generated designs pass eight simulator-backed tests, including 3,000 randomized
-cycles, detect one schedule and one pointer-wrap mutation, and emit
-synthesizable SystemVerilog. These initial results establish a reproducible
-foundation for evaluating more complex time-predictable interconnect
-components without claiming formal verification.
+pilot study progresses from an arbiter and bounded FIFO through a scheduled
+network interface, static router, and queued crossbar. The five generated
+designs pass 22 simulator-backed tests, including 9,000 randomized cycles, and
+the checkers detect five deliberately faulty mutants. Verilator accepts every
+emitted SystemVerilog design, and generic plus iCE40-targeted Yosys synthesis
+succeeds. These initial results establish a reproducible foundation for evaluating
+time-predictable interconnect components without claiming formal verification.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -68,9 +69,9 @@ its intended service schedule.
 This work studies specification-to-Chisel generation for time-predictable
 components. Its contributions are an explicit cycle-level contract format, an
 empirical validation method that distinguishes functional from temporal bugs,
-and an open Chisel artifact containing a TDMA arbiter and bounded FIFO. The
-study makes no formal-verification claim; conclusions are limited to the tested
-parameters and input traces.
+and an open Chisel artifact containing five progressively integrated
+interconnect components. The study makes no formal-verification claim;
+conclusions are limited to the tested parameters, traces, and tool versions.
 
 \section{Related Work}
 Chisel embeds hardware construction in Scala and supports parameterized
@@ -85,9 +86,10 @@ matches a traffic-independent reference model.
 
 Time-predictable NoCs replace dynamic arbitration with static schedules. S4NoC
 shows that a minimal statically scheduled network can serve real-time
-multicores \cite{s4noc:nocarc2019}. The present work does not propose a new NoC
-at this stage. Instead, it uses components inspired by this design discipline
-as a demanding and measurable target for AI-based hardware generation.
+multicores \cite{s4noc:nocarc2019}. The present artifact is a benchmark rather
+than a performance-optimized NoC. It uses components inspired by this design
+discipline as a demanding and measurable target for AI-based hardware
+generation.
 
 \section{Methodology}
 Each experiment starts from a natural-language contract that separates
@@ -97,13 +99,15 @@ service guarantees. The AI agent generates Chisel from this contract. Tests
 compare the design cycle by cycle with a compact Scala reference model rather
 than reusing the implementation logic.
 
-Validation has four layers. First, directed traces cover reset, wraparound,
+Validation has five layers. First, directed traces cover reset, wraparound,
 idle inputs, and continuously asserted requests. Second, seeded randomized
 traces exercise combinations of requests reproducibly. Third, deliberately
 faulty mutants evaluate whether the checker detects plausible scheduling bugs.
-Fourth, Chisel elaboration and Verilator linting establish that the result is
-synthesizable SystemVerilog. Later experiments will add coverage measurements,
-parameter sweeps, and FPGA synthesis results.
+Fourth, Chisel elaboration and Verilator linting check the generated
+SystemVerilog. Fifth, generic and iCE40-targeted Yosys synthesis test whether
+each design survives logic lowering and technology mapping. Later experiments
+will add coverage measurements, broader parameter sweeps, and FPGA
+place-and-route results.
 
 To reduce circular validation, generation runs for designs, reference models,
 and mutations will be recorded separately. Public reference implementations
@@ -112,11 +116,12 @@ important because open-source time-predictable designs may have appeared in
 model training data.
 
 \subsection{Component Progression}
-The benchmark progresses from arbiters and bounded FIFOs to network interfaces,
-routers, and finally a small statically scheduled NoC. Complexity is increased
-only after the previous component meets its contract. The primary metrics are
-compile success, test success, repair iterations, detected mutants, observed
-latency and jitter, area, and maximum clock frequency.
+The benchmark progresses from an arbiter and bounded FIFO to a network
+interface, router, and queued crossbar. Complexity is increased only after the
+previous component meets its contract. Future work will compose multiple
+crossbars into a small multi-hop NoC. The primary metrics are compile success,
+test success, repair iterations, detected mutants, observed latency and jitter,
+area, and maximum clock frequency.
 
 \subsection{Pilot TDMA Arbiter}
 The pilot has $N$ clients and slots of $L$ cycles. Client $i$ owns one slot per
@@ -136,31 +141,72 @@ occupancy observed at the start of a cycle. The checker uses an independent
 software queue and exercises a non-power-of-two depth to expose pointer-wrap
 errors.
 
+\subsection{Scheduled Network Path}
+The third component buffers a source and emits one head word in a fixed slot of
+each period. Empty slots remain idle and cannot shift the schedule. The fourth
+component is an unbuffered $P$-port router that cycles through $P$ cyclic
+permutations; every input is connected to every output once per frame. Invalid
+inputs leave only their scheduled outputs idle rather than triggering dynamic
+arbitration.
+
+The fifth component combines $P$ conservative input FIFOs with the same static
+crossbar. Each flit carries a destination and departs only when the current
+permutation connects its input to that destination. A flit at a queue head
+therefore receives a service opportunity within one frame. Later flits cannot
+pass it, so destination order can cause deliberate head-of-line blocking. This
+is a simple baseline whose timing is explicit, not a throughput-optimized
+router. Since an accepted item has at most $D-1$ older items ahead and each head
+receives service within one period or frame, the interface and crossbar bounds
+are $D$ periods and $D$ frames, respectively.
+
 \section{Results}
-The pilot uses Chisel 7.7.0, Scala 2.13.18, Verilator 5.050, and deterministic
-random seeds. Table~\ref{tab:pilot} summarizes the current tests. All eight
-pass. The arbiter mutation skips the final client, while the FIFO mutation
-wraps its write pointer one entry early. The independent checkers detect both.
-Chisel elaboration emits SystemVerilog for both components, and Verilator
-reports no lint error; the FIFO produces unused-signal warnings for internal
-wires introduced around simulation assertions.
+The pilot uses Chisel 7.7.0, Scala 2.13.18, Verilator 5.050, Yosys 0.67, and
+deterministic random seeds. Table~\ref{tab:validation} summarizes the tests. All
+22 pass. The randomized cycles for each component are distributed across three
+parameter configurations, except for four FIFO configurations; these include
+unit-length schedules and non-power-of-two sizes. The arbiter mutant skips a
+client, the FIFO mutant wraps a pointer early, and each network-path mutant
+incorrectly stops schedule time when idle. The independent checkers detect all
+five mutants.
 
 \begin{table}[htbp]
-  \caption{Current component validation}
-  \label{tab:pilot}
+  \caption{Component validation summary}
+  \label{tab:validation}
   \centering
-  \begin{tabular}{lrl}
+  \begin{tabular}{lrrl}
     \hline
-    Test & Cycles & Result \\
+    Component & Directed & Random cycles & Mutant \\
     \hline
-    Arbiter: continuous requests & 24 & Pass \\
-    Arbiter: unused slots & 18 & Pass \\
-    Arbiter: randomized requests & 1000 & Pass \\
-    Arbiter: schedule mutation & 16 & Detected \\
-    FIFO: order and wraparound & 8 & Pass \\
-    FIFO: boundary timing & 4 & Pass \\
-    FIFO: randomized traffic & 2000 & Pass \\
-    FIFO: pointer mutation & 6 & Detected \\
+    TDMA arbiter & 2 & 1000 & Detected \\
+    Bounded FIFO & 2 & 2000 & Detected \\
+    Network interface & 3 & 2500 & Detected \\
+    Static router & 2 & 2000 & Detected \\
+    Queued crossbar & 3 & 1500 & Detected \\
+    \hline
+  \end{tabular}
+\end{table}
+
+Verilator reports no lint errors. It reports unused-signal warnings, primarily
+for internal wires around simulation assertions. Table~\ref{tab:synthesis}
+reports post-synthesis structure for the default four-client/port, 32-bit
+configurations. Generic cell counts establish synthesis completion, while the
+iCE40 mapping gives a reproducible LUT and flip-flop estimate. The mapping uses
+no block RAM at these shallow FIFO depths. These are pre-place-and-route counts,
+not frequency or final utilization results.
+
+\begin{table}[htbp]
+  \caption{Yosys synthesis results}
+  \label{tab:synthesis}
+  \centering
+  \begin{tabular}{lrrr}
+    \hline
+    Component & Generic cells & iCE40 LUT4 & iCE40 FF \\
+    \hline
+    TDMA arbiter & 17 & 12 & 3 \\
+    Bounded FIFO & 290 & 114 & 135 \\
+    Network interface & 330 & 117 & 137 \\
+    Static router & 400 & 270 & 3 \\
+    Queued crossbar & 1644 & 893 & 574 \\
     \hline
   \end{tabular}
 \end{table}
@@ -169,6 +215,13 @@ These results demonstrate that the experimental infrastructure can distinguish
 a correct fixed schedule from a plausible faulty implementation. They are not
 yet evidence that LLM-generated hardware is generally time-predictable; that
 claim requires repeated isolated generations and the full component suite.
+
+Synthesis also exposed a portability issue not found by simulation or
+Verilator: the first router version emitted a SystemVerilog aggregate assignment
+that the installed Yosys frontend rejected. Replacing a constant lookup with
+equivalent modular selection arithmetic preserved all tests and enabled
+synthesis. This repair illustrates why compilation, simulation, lint, and
+synthesis should remain separate evaluation outcomes.
 
 \section{Discussion}
 Simulation cannot establish correctness for untested traces or parameter
@@ -185,12 +238,13 @@ Repeated fresh runs are necessary because a single successful artifact is a
 case study rather than a model evaluation.
 
 \section{Conclusion}
+\balance
 This paper proposes cycle-level time predictability as an evaluation dimension
-for AI-generated hardware. The initial Chisel arbiter and FIFO pass directed,
-randomized, and mutation-oriented simulation and produce synthesizable
-SystemVerilog. The next steps are to add a network interface and router, repeat
-generation under controlled contexts, and quantify timing, area, frequency,
-and repair effort across parameterized designs.
+for AI-generated hardware. Five Chisel components pass directed, randomized,
+and mutation-oriented simulation, lint without errors, and complete generic and
+iCE40-targeted synthesis. The next steps are controlled repeated generations,
+place-and-route sweeps, and a multi-hop static NoC with measured end-to-end
+latency and jitter.
 
 \section*{Acknowledgment}
 OpenAI Codex (model \texttt{gpt-5.6-sol}, medium reasoning setting; accessed

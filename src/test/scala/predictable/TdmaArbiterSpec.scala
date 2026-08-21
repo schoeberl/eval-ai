@@ -69,19 +69,20 @@ class TdmaArbiterSpec extends AnyFunSpec with ChiselSim {
     }
 
     it("matches the reference model over randomized request traces") {
-      val clients = 5
-      val slotLength = 4
       val random = new Random(0x5c4)
 
-      simulate(new TdmaArbiter(clients, slotLength)) { dut =>
-        var state = ModelState()
-        for (_ <- 0 until 1000) {
-          val requests = Seq.fill(clients)(random.nextBoolean())
-          driveAndCheck(dut, requests, state)
-          dut.clock.step()
-          state = nextState(state, clients, slotLength)
+      Seq((2, 1, 250), (3, 2, 250), (5, 4, 500)).foreach {
+        case (clients, slotLength, cycles) =>
+          simulate(new TdmaArbiter(clients, slotLength)) { dut =>
+            var state = ModelState()
+            for (_ <- 0 until cycles) {
+              val requests = Seq.fill(clients)(random.nextBoolean())
+              driveAndCheck(dut, requests, state)
+              dut.clock.step()
+              state = nextState(state, clients, slotLength)
+            }
+          }
         }
-      }
     }
 
     it("detects a schedule mutation that skips the final client") {

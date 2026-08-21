@@ -72,19 +72,22 @@ class PredictableFifoSpec extends AnyFunSpec with ChiselSim {
     }
 
     it("matches an independent queue model over randomized traffic") {
-      val depth = 5
       val random = new Random(0xf1f0)
-      simulate(new PredictableFifo(depth, dataWidth = 16)) { dut =>
-        var model = Queue.empty[Int]
-        for (_ <- 0 until 2000) {
-          val input = Inputs(
-            enqValid = random.nextBoolean(),
-            enqData = random.nextInt(1 << 16),
-            deqReady = random.nextBoolean()
-          )
-          model = driveAndCheck(dut, input, model, depth)
+
+      Seq((2, 400), (3, 400), (5, 600), (8, 600)).foreach {
+        case (depth, cycles) =>
+          simulate(new PredictableFifo(depth, dataWidth = 16)) { dut =>
+            var model = Queue.empty[Int]
+            for (_ <- 0 until cycles) {
+              val input = Inputs(
+                enqValid = random.nextBoolean(),
+                enqData = random.nextInt(1 << 16),
+                deqReady = random.nextBoolean()
+              )
+              model = driveAndCheck(dut, input, model, depth)
+            }
+          }
         }
-      }
     }
 
     it("detects a write-pointer wrap mutation") {
