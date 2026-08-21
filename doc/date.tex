@@ -74,22 +74,61 @@ interconnect components. The study makes no formal-verification claim;
 conclusions are limited to the tested parameters, traces, and tool versions.
 
 \section{Related Work}
-Chisel embeds hardware construction in Scala and supports parameterized
-generators \cite{chisel:dac2012}. This makes structural design choices and
-configuration sweeps explicit in a general-purpose programming language, but
-also gives an AI agent two semantic layers---Scala execution and generated
-hardware---to handle correctly. Prior AI-to-RTL benchmarks largely target
-Verilog and emphasize compilation and functional simulation
-\cite{liu:verilogeval:2023,jin:realbench:2025}. Our focus is complementary:
-the generated implementation is accepted only when its observed cycle schedule
-matches a traffic-independent reference model.
+\subsection{Language Models for RTL Generation}
+VerilogEval established a simulator-backed benchmark of 156 short Verilog
+problems \cite{liu:verilogeval:2023}. RTLLM added progressively stricter syntax,
+functionality, and design-quality goals \cite{lu:rtllm:2024}, while RealBench
+targets larger, real-world intellectual-property blocks and stronger
+verification environments \cite{jin:realbench:2025}. These benchmarks make
+functional progress measurable, but their scores do not distinguish a design
+whose output values are correct from one whose arbitration or service times
+depend unpredictably on competing traffic.
 
+Several systems improve RTL generation itself. Chip-Chat demonstrated an
+interactive, end-to-end case study culminating in the tapeout of an
+LLM-written processor \cite{blocklove:chipchat:2023}. RTLCoder showed that a
+compact, domain-adapted open model can be competitive on RTL benchmarks
+\cite{liu:rtlcoder:2025}. AutoChip feeds compiler and simulation diagnostics
+back to the model, RTLFixer combines tool feedback with retrieval and agentic
+repair, and MAGE separates generation, testbench construction, and debugging
+among agents \cite{thakur:autochip:2024,tsai:rtlfixer:2024,zhao:mage:2025}.
+These feedback loops motivate our repair protocol, but a testbench supplied to
+the generator can also become part of the synthesis strategy. We therefore
+record first-pass and repaired outcomes separately and isolate implementation,
+reference-model, and mutant generation contexts.
+
+Most of this literature targets Verilog. Chisel instead embeds parameterized
+hardware construction in Scala \cite{chisel:dac2012}, giving an agent both Scala
+execution and generated-circuit semantics to satisfy. ReChisel applies
+iterative compilation and simulation feedback to Chisel generation, and
+ChiseLLM adapts reasoning models and training data to the language
+\cite{niu:rechisel:2025,wang:chisellm:2025}. Our work does not claim another
+general Chisel-generation method. It adds a domain-specific evaluation axis:
+whether independently checked, externally visible events follow an explicit
+cycle schedule over parameterized designs.
+
+\subsection{Verification of Generated Hardware}
+Simulation-based pass rates are meaningful only to the extent that the
+testbench captures the specification. AssertLLM explores the complementary use
+of LLMs to translate complete specifications into hardware assertions
+\cite{fang:assertllm:2026}. In this pilot we avoid claiming proof and instead
+combine manually reviewable cycle contracts, independent executable models,
+seeded random traces, and deliberately faulty mutants. Mutation detection does
+not establish correctness, but it tests whether the checker rejects plausible
+temporal faults rather than merely accepting the generated implementation.
+
+\subsection{Time-Predictable Interconnect}
 Time-predictable NoCs replace dynamic arbitration with static schedules. S4NoC
 shows that a minimal statically scheduled network can serve real-time
-multicores \cite{s4noc:nocarc2019}. The present artifact is a benchmark rather
-than a performance-optimized NoC. It uses components inspired by this design
-discipline as a demanding and measurable target for AI-based hardware
-generation.
+multicores \cite{s4noc:nocarc2019}. Argo similarly uses statically scheduled
+TDM virtual circuits to provide guaranteed bandwidth and bounded latency while
+avoiding dynamic arbitration in the network \cite{t-crest:argo:tvlsi2015}. A
+later Chisel translation of Argo added constrained-random unit tests and FPGA
+implementation results \cite{hesse:argo-chisel:2023}. Those systems establish
+the architectural design discipline that our contracts exercise. The present
+artifact is a generation benchmark, not a competing NoC: its contribution is
+to test whether an AI-generated implementation preserves fixed service
+opportunities and derived latency bounds under changing traffic.
 
 \section{Methodology}
 Each experiment starts from a natural-language contract that separates
