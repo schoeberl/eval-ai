@@ -152,8 +152,10 @@ class TimePredictableMesh4x4Spec extends AnyFunSpec with ChiselSim {
 
     it("matches a memory oracle under randomized traffic and response stalls") {
       val (words, frameLength) = (16, 16)
-      val latencyBound = frameLength + 14
       val random = new Random(0x4d455348)
+      val distanceByFlow = StaticMeshSchedule.build(frameLength).flows
+        .map(flow => (flow.processor, flow.memory) -> flow.distance)
+        .toMap
       simulate(new TimePredictableMesh4x4(words, dataWidth = 32, frameLength)) { dut =>
         driveIdle(dut)
         val memory = Array.fill(4, words)(0)
@@ -166,6 +168,7 @@ class TimePredictableMesh4x4Spec extends AnyFunSpec with ChiselSim {
         var writes = 0
         var maximumPackets = 0
         var maximumActiveLinks = 0
+        val latenciesByDistance = Array.fill(6)(mutable.ArrayBuffer.empty[Int])
 
         for (cycle <- 0 until 5200) {
           assert(dut.io.phase.peek().litValue.toInt == expectedPhase)
@@ -204,7 +207,11 @@ class TimePredictableMesh4x4Spec extends AnyFunSpec with ChiselSim {
               assert(write == exp.operation.write)
               assert(data == (if (write) 0 else exp.readData & 0xffffffffL))
               if (!exp.seen) {
-                assert(cycle - exp.acceptedAt <= latencyBound)
+                val latency = cycle - exp.acceptedAt
+                val distance = distanceByFlow(processor -> exp.operation.memory)
+                val distanceSpecificBound = frameLength + 2 * distance + 4
+                assert(latency <= distanceSpecificBound)
+                latenciesByDistance(distance) += latency
                 expected = expected.updated(processor, Some(exp.copy(seen = true)))
               }
               stalled(processor).foreach(prior => assert(prior == (write, data)))
@@ -239,6 +246,20 @@ class TimePredictableMesh4x4Spec extends AnyFunSpec with ChiselSim {
         }
         assert(reads > 100)
         assert(writes > 100)
+        for (distance <- 1 to 5) {
+          val samples = latenciesByDistance(distance).sorted
+          assert(samples.nonEmpty)
+          def percentile(probability: Double): Int = {
+            val index = math.ceil(probability * samples.size).toInt - 1
+            samples(math.max(0, index))
+          }
+          info(
+            s"mesh latency distance=$distance samples=${samples.size} " +
+              s"min=${samples.head} p50=${percentile(0.50)} " +
+              s"p95=${percentile(0.95)} max=${samples.last} " +
+              s"bound=${frameLength + 2 * distance + 4}"
+          )
+        }
         info(
           s"randomized mesh completed $reads reads and $writes writes; " +
             s"maximum concurrency was $maximumPackets packets/$maximumActiveLinks links"

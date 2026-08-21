@@ -315,6 +315,68 @@ resident packets and nine active links. The global phase matches an independent
 modulo-16 counter throughout. These observations confirm that the tables expose
 spatial concurrency rather than reproducing a network-wide mutex.
 
+Figure~\ref{fig:mesh-latency} groups the 3,165 transactions that returned
+within the randomized trace by their one-way Manhattan distance. The checker
+measures accepted-request to first response-valid latency, so consumer stalls
+do not inflate the result. The label $n$ below each distance is the number of
+completed transactions in that group: 519, 764, 539, 788, and 555 samples,
+which sum to 3,165. The median, 95th percentile, minimum, and maximum are
+computed separately from each group. Minimum latency rises from 7 to 15 cycles at exactly
+two cycles per additional hop. The maximum reaches, but never exceeds, the
+distance-specific bound $16+2d+4$: 22, 24, 26, 28, and 30 cycles for distances
+one through five. The spread within each distance is the deterministic wait
+for the flow's next launch phase, rather than interference from other traffic.
+
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}[x=1.23cm,y=0.145cm,font=\scriptsize]
+    \fill[blue!10]
+      (1,7) -- (2,9) -- (3,11) -- (4,13) -- (5,15) --
+      (5,30) -- (4,28) -- (3,26) -- (2,24) -- (1,22) -- cycle;
+
+    \foreach \y in {10,15,20,25,30} {
+      \draw[gray!35] (0.65,\y) -- (5.35,\y);
+      \node[anchor=east] at (0.58,\y) {\y};
+    }
+    \draw[->] (0.65,5.5) -- (0.65,31.5);
+    \node[rotate=90] at (0.10,18.5) {Latency (cycles)};
+    \draw[->] (0.65,5.5) -- (5.45,5.5);
+
+    \draw[very thick,blue!70!black]
+      plot coordinates {(1,14) (2,14) (3,16) (4,18) (5,21)};
+    \foreach \x/\y in {1/14,2/14,3/16,4/18,5/21}
+      \fill[blue!70!black] (\x,\y) circle[radius=1.35pt];
+
+    \draw[very thick,orange!85!black,dash dot]
+      plot coordinates {(1,21) (2,24) (3,26) (4,28) (5,30)};
+    \foreach \x/\y in {1/21,2/24,3/26,4/28,5/30}
+      \fill[orange!85!black] (\x,\y) circle[radius=1.2pt];
+
+    \draw[thick,black,dashed]
+      plot coordinates {(1,22) (2,24) (3,26) (4,28) (5,30)};
+
+    \foreach \x/\n in {1/519,2/764,3/539,4/788,5/555} {
+      \draw (\x,5.5) -- (\x,5.05);
+      \node[anchor=north] at (\x,4.85) {\x};
+      \node[anchor=north,text=gray!70!black] at (\x,2.9) {$n{=}\n$};
+    }
+    \node[anchor=north] at (3,0.9) {One-way route distance (hops)};
+
+    \draw[very thick,blue!70!black] (0.86,33.2) -- (1.21,33.2);
+    \fill[blue!70!black] (1.035,33.2) circle[radius=1.35pt];
+    \node[anchor=west] at (1.28,33.2) {Median};
+    \draw[very thick,orange!85!black,dash dot] (2.25,33.2) -- (2.60,33.2);
+    \node[anchor=west] at (2.67,33.2) {95th percentile};
+    \draw[thick,black,dashed] (4.27,33.2) -- (4.62,33.2);
+    \node[anchor=west] at (4.69,33.2) {Bound};
+  \end{tikzpicture}
+  \caption{Accepted-request latency under 5,200 cycles of randomized mesh
+  traffic. The shaded envelope spans the measured minimum to maximum; its
+  upper edge coincides with the analytical bound at every distance. Here,
+  $n$ is the number of completed transaction samples in each distance group.}
+  \label{fig:mesh-latency}
+\end{figure}
+
 Verilator reports no lint errors. It reports unused-signal warnings, primarily
 for internal wires around simulation assertions. Table~\ref{tab:synthesis}
 reports post-synthesis structure for the default four-client/port, 32-bit
