@@ -7,7 +7,9 @@ cycle-level timing contracts.
 The implementation uses Chisel. The benchmark currently progresses through a
 non-work-conserving TDMA arbiter, bounded FIFO, scheduled source network
 interface, static-permutation router, and destination-aware queued crossbar.
-Each component has an explicit functional and timing contract in [spec](spec/).
+The next integrated component couples static request and response permutations
+to connect transaction initiators to word-addressed memory banks. Each component
+has an explicit functional and timing contract in [spec](spec/).
 
 ## Requirements
 
@@ -44,7 +46,8 @@ sbt "runMain predictable.EmitPredictableFifo"
 
 The remaining emitters are `predictable.EmitScheduledNetworkInterface`,
 `predictable.EmitStaticPermutationRouter`, and
-`predictable.EmitStaticQueuedCrossbar`.
+`predictable.EmitStaticQueuedCrossbar`. The integrated memory NoC emitter is
+`predictable.EmitTimePredictableMemoryNoC`.
 
 ## Current validation
 
@@ -65,13 +68,17 @@ The remaining emitters are `predictable.EmitScheduledNetworkInterface`,
 - End-to-end queued-crossbar checking, including head-of-line blocking
 - 1,500 cycles of randomized four-port queued-crossbar traffic
 - Saturated queued-crossbar latency-bound regression
+- End-to-end NoC reads, full-word writes, and write acknowledgements
+- Parallel transactions to all memory banks in one static permutation
+- 1,200 cycles of randomized NoC transactions with response backpressure
+- A traffic-independent response bound of one schedule frame plus two cycles
 - One deliberately traffic-dependent schedule mutant per scheduled component
 
-The complete suite currently contains 22 tests. Randomized checks sweep edge,
+The complete suite currently contains 27 tests. Randomized checks sweep edge,
 non-power-of-two, and larger parameter combinations rather than exercising only
 one instance per generator. Verilator lint, generic Yosys synthesis, and iCE40
-technology mapping have been run on all five default configurations. Generated
-RTL and reports are ignored by Git and must not be committed.
+technology mapping cover all default configurations. Generated RTL and reports
+are ignored by Git and must not be committed.
 
 The tests provide empirical evidence for the configurations and traces that
 are executed. They do not constitute formal verification.

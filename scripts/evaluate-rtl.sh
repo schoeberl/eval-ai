@@ -12,7 +12,8 @@ sbt test \
   "runMain predictable.EmitPredictableFifo" \
   "runMain predictable.EmitScheduledNetworkInterface" \
   "runMain predictable.EmitStaticPermutationRouter" \
-  "runMain predictable.EmitStaticQueuedCrossbar"
+  "runMain predictable.EmitStaticQueuedCrossbar" \
+  "runMain predictable.EmitTimePredictableMemoryNoC"
 
 verilator --lint-only -Wall -Wno-fatal --top-module TdmaArbiter \
   generated/TdmaArbiter.sv >tmp/evaluation/arbiter-lint.log 2>&1
@@ -29,6 +30,10 @@ verilator --lint-only -Wall -Wno-fatal --top-module StaticQueuedCrossbar \
   generated/queued-crossbar/PredictableFifo.sv \
   generated/queued-crossbar/StaticQueuedCrossbar.sv \
   >tmp/evaluation/queued-crossbar-lint.log 2>&1
+verilator --lint-only -Wall -Wno-fatal --top-module TimePredictableMemoryNoC \
+  generated/memory-noc/memories_16x32.sv \
+  generated/memory-noc/TimePredictableMemoryNoC.sv \
+  >tmp/evaluation/memory-noc-lint.log 2>&1
 
 yosys -q -p \
   'read_verilog -D SYNTHESIS -sv generated/TdmaArbiter.sv; synth -top TdmaArbiter; tee -o tmp/evaluation/arbiter.json stat -json'
@@ -40,6 +45,8 @@ yosys -q -p \
   'read_verilog -D SYNTHESIS -sv generated/router/StaticPermutationRouter.sv; synth -top StaticPermutationRouter; tee -o tmp/evaluation/router.json stat -json'
 yosys -q -p \
   'read_verilog -D SYNTHESIS -sv generated/queued-crossbar/PredictableFifo.sv generated/queued-crossbar/StaticQueuedCrossbar.sv; synth -top StaticQueuedCrossbar; tee -o tmp/evaluation/queued-crossbar.json stat -json'
+yosys -q -p \
+  'read_verilog -D SYNTHESIS -sv generated/memory-noc/memories_16x32.sv generated/memory-noc/TimePredictableMemoryNoC.sv; synth -top TimePredictableMemoryNoC; tee -o tmp/evaluation/memory-noc.json stat -json'
 
 yosys -q -p \
   'read_verilog -D SYNTHESIS -sv generated/TdmaArbiter.sv; synth_ice40 -top TdmaArbiter; tee -o tmp/evaluation/arbiter-ice40.json stat -json'
@@ -51,9 +58,11 @@ yosys -q -p \
   'read_verilog -D SYNTHESIS -sv generated/router/StaticPermutationRouter.sv; synth_ice40 -top StaticPermutationRouter; tee -o tmp/evaluation/router-ice40.json stat -json'
 yosys -q -p \
   'read_verilog -D SYNTHESIS -sv generated/queued-crossbar/PredictableFifo.sv generated/queued-crossbar/StaticQueuedCrossbar.sv; synth_ice40 -top StaticQueuedCrossbar; tee -o tmp/evaluation/queued-crossbar-ice40.json stat -json'
+yosys -q -p \
+  'read_verilog -D SYNTHESIS -sv generated/memory-noc/memories_16x32.sv generated/memory-noc/TimePredictableMemoryNoC.sv; synth_ice40 -top TimePredictableMemoryNoC; tee -o tmp/evaluation/memory-noc-ice40.json stat -json'
 
 printf '%-20s %10s %10s %10s %10s\n' Component Cells iCE40-LUT4 iCE40-FF Warnings
-for component in arbiter fifo network-interface router queued-crossbar; do
+for component in arbiter fifo network-interface router queued-crossbar memory-noc; do
   cells="$(jq -r '.design.num_cells' "tmp/evaluation/$component.json")"
   luts="$(jq -r '.design.num_cells_by_type.SB_LUT4 // 0' "tmp/evaluation/$component-ice40.json")"
   flip_flops="$(jq '[.design.num_cells_by_type | to_entries[] | select(.key | test("^SB_DFF")) | .value] | add // 0' "tmp/evaluation/$component-ice40.json")"

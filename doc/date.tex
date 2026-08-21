@@ -35,9 +35,10 @@ synthesizable Chisel hardware from explicit functional and timing contracts.
 The proposed evaluation combines independent cycle-level reference models,
 deterministic and randomized simulation, mutation testing, and synthesis. A
 pilot study progresses from an arbiter and bounded FIFO through a scheduled
-network interface, static router, and queued crossbar. The five generated
-designs pass 22 simulator-backed tests, including 9,000 randomized cycles, and
-the checkers detect five deliberately faulty mutants. Verilator accepts every
+network interface, static router, queued crossbar, and an integrated read/write
+memory NoC. The six generated designs pass 27 simulator-backed tests, including
+10,200 randomized cycles, and the checkers detect six deliberately faulty
+mutants. Verilator accepts every
 emitted SystemVerilog design, and generic plus iCE40-targeted Yosys synthesis
 succeeds. These initial results establish a reproducible foundation for evaluating
 time-predictable interconnect components without claiming formal verification.
@@ -69,7 +70,7 @@ its intended service schedule.
 This work studies specification-to-Chisel generation for time-predictable
 components. Its contributions are an explicit cycle-level contract format, an
 empirical validation method that distinguishes functional from temporal bugs,
-and an open Chisel artifact containing five progressively integrated
+and an open Chisel artifact containing six progressively integrated
 interconnect components. The study makes no formal-verification claim;
 conclusions are limited to the tested parameters, traces, and tool versions.
 
@@ -160,11 +161,11 @@ have not yet been executed and are not results of this pilot.
 
 \subsection{Component Progression}
 The benchmark progresses from an arbiter and bounded FIFO to a network
-interface, router, and queued crossbar. Complexity is increased only after the
-previous component meets its contract. Future work will compose multiple
-crossbars into a small multi-hop NoC. The primary metrics are compile success,
-test success, repair iterations, detected mutants, observed latency and jitter,
-area, and maximum clock frequency.
+interface, router, queued crossbar, and an integrated memory NoC. Complexity is
+increased only after the previous component meets its contract. Future work
+will compose multiple scheduled stages into a small multi-hop NoC. The primary
+metrics are compile success, test success, repair iterations, detected mutants,
+observed latency and jitter, area, and maximum clock frequency.
 
 \subsection{Pilot TDMA Arbiter}
 The pilot has $N$ clients and slots of $L$ cycles. Client $i$ owns one slot per
@@ -202,15 +203,30 @@ router. Since an accepted item has at most $D-1$ older items ahead and each head
 receives service within one period or frame, the interface and crossbar bounds
 are $D$ periods and $D$ frames, respectively.
 
+\subsection{Memory Transaction NoC}
+The sixth component couples the static request permutation to its inverse
+response permutation and connects $N$ initiators to $N$ synchronous memory
+banks. A request carries a bank, local word address, read/write command, and
+write data. Each initiator permits one outstanding transaction, so a stalled
+consumer cannot overflow a return buffer or affect another initiator's slots.
+In request phase $p$, initiator $i$ is connected to bank $(i+p) \bmod N$.
+The bank executes one full-word access, and the delayed inverse permutation
+returns read data or a write acknowledgment. A request accepted at cycle $c$
+therefore raises its response-valid signal by cycle $c+NL+2$, independent of
+other traffic. This conservative baseline supports parallel accesses to
+different banks; tags, byte enables, and multiple outstanding transactions are
+left for later extensions with an explicit credit contract.
+
 \section{Results}
 The pilot uses Chisel 7.7.0, Scala 2.13.18, Verilator 5.050, Yosys 0.67, and
 deterministic random seeds. Table~\ref{tab:validation} summarizes the tests. All
-22 pass. The randomized cycles for each component are distributed across three
-parameter configurations, except for four FIFO configurations; these include
-unit-length schedules and non-power-of-two sizes. The arbiter mutant skips a
-client, the FIFO mutant wraps a pointer early, and each network-path mutant
-incorrectly stops schedule time when idle. The independent checkers detect all
-five mutants.
+27 pass. The randomized cycles include unit-length schedules and
+non-power-of-two sizes. The arbiter mutant skips a client, the FIFO mutant wraps
+a pointer early, and each earlier network-path mutant incorrectly stops
+schedule time when idle. The memory NoC mutant instead stops the schedule under
+response backpressure. The independent checkers detect all six mutants. The
+memory NoC tests additionally stall response consumers and check the stated
+round-trip bound.
 
 \begin{table}[htbp]
   \caption{Component validation summary}
@@ -225,6 +241,7 @@ five mutants.
     Network interface & 3 & 2500 & Detected \\
     Static router & 2 & 2000 & Detected \\
     Queued crossbar & 3 & 1500 & Detected \\
+    Memory NoC & 3 & 1200 & Detected \\
     \hline
   \end{tabular}
 \end{table}
@@ -233,23 +250,25 @@ Verilator reports no lint errors. It reports unused-signal warnings, primarily
 for internal wires around simulation assertions. Table~\ref{tab:synthesis}
 reports post-synthesis structure for the default four-client/port, 32-bit
 configurations. Generic cell counts establish synthesis completion, while the
-iCE40 mapping gives a reproducible LUT and flip-flop estimate. The mapping uses
-no block RAM at these shallow FIFO depths. These are pre-place-and-route counts,
-not frequency or final utilization results.
+iCE40 mapping gives reproducible LUT, flip-flop, and block-RAM estimates. The
+first five configurations use no block RAM at their shallow FIFO depths; the
+four 16-word, 32-bit NoC banks infer eight iCE40 RAM blocks. These are
+pre-place-and-route counts, not frequency or final utilization results.
 
 \begin{table}[htbp]
   \caption{Yosys synthesis results}
   \label{tab:synthesis}
   \centering
-  \begin{tabular}{lrrr}
+  \begin{tabular}{lrrrr}
     \hline
-    Component & Generic cells & iCE40 LUT4 & iCE40 FF \\
+    Component & Generic & LUT4 & FF & RAM \\
     \hline
-    TDMA arbiter & 17 & 12 & 3 \\
-    Bounded FIFO & 290 & 114 & 135 \\
-    Network interface & 330 & 117 & 137 \\
-    Static router & 400 & 270 & 3 \\
-    Queued crossbar & 1644 & 893 & 574 \\
+    TDMA arbiter & 17 & 12 & 3 & 0 \\
+    Bounded FIFO & 290 & 114 & 135 & 0 \\
+    Network interface & 330 & 117 & 137 & 0 \\
+    Static router & 400 & 270 & 3 & 0 \\
+    Queued crossbar & 1644 & 893 & 574 & 0 \\
+    Memory NoC & 7795 & 1174 & 444 & 8 \\
     \hline
   \end{tabular}
 \end{table}
@@ -265,6 +284,13 @@ that the installed Yosys frontend rejected. Replacing a constant lookup with
 equivalent modular selection arithmetic preserved all tests and enabled
 synthesis. This repair illustrates why compilation, simulation, lint, and
 synthesis should remain separate evaluation outcomes.
+
+The memory NoC exposed a second synthesis-specific issue. Resettable register
+arrays passed simulation and synthesis but consumed 3,840 LUTs and 2,488
+flip-flops. Replacing them with synchronous memories reduced the mapped logic
+to 1,174 LUTs and 444 flip-flops while inferring eight RAM blocks. CIRCT's
+Yosys-compatible lowering was also required to avoid unsupported packed local
+arrays. Neither improvement changes the transaction or timing contract.
 
 \section{Discussion}
 Simulation cannot establish correctness for untested traces or parameter
@@ -283,11 +309,12 @@ case study rather than a model evaluation.
 \section{Conclusion}
 \balance
 This paper proposes cycle-level time predictability as an evaluation dimension
-for AI-generated hardware. Five Chisel components pass directed, randomized,
+for AI-generated hardware. Six Chisel components pass directed, randomized,
 and mutation-oriented simulation, lint without errors, and complete generic and
 iCE40-targeted synthesis. The next steps are execution of the controlled
-repeated-generation protocol, place-and-route sweeps, and a multi-hop static
-NoC with measured end-to-end latency and jitter.
+repeated-generation protocol, byte-enabled and tagged transactions,
+place-and-route sweeps, and a multi-hop static NoC with measured end-to-end
+latency and jitter.
 
 \section*{Acknowledgment}
 OpenAI Codex (model \texttt{gpt-5.6-sol}, medium reasoning setting; accessed
