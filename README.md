@@ -6,10 +6,11 @@ cycle-level timing contracts.
 
 The implementation uses Chisel. The benchmark currently progresses through a
 non-work-conserving TDMA arbiter, bounded FIFO, scheduled source network
-interface, static-permutation router, and destination-aware queued crossbar.
-The next integrated component couples static request and response permutations
-to connect transaction initiators to word-addressed memory banks. Each component
-has an explicit functional and timing contract in [spec](spec/).
+interface, static-permutation router, destination-aware queued crossbar,
+single-hop memory NoC, and a registered 4x4 XY mesh. The mesh connects 12
+processor initiators to four synchronous corner memories under a fixed global
+TDMA injection schedule. Each component has an explicit functional and timing
+contract in [spec](spec/).
 
 ## Requirements
 
@@ -47,7 +48,8 @@ sbt "runMain predictable.EmitPredictableFifo"
 The remaining emitters are `predictable.EmitScheduledNetworkInterface`,
 `predictable.EmitStaticPermutationRouter`, and
 `predictable.EmitStaticQueuedCrossbar`. The integrated memory NoC emitter is
-`predictable.EmitTimePredictableMemoryNoC`.
+`predictable.EmitTimePredictableMemoryNoC`; the 4x4 mesh emitter is
+`predictable.EmitTimePredictableMesh4x4`.
 
 ## Current validation
 
@@ -73,8 +75,14 @@ The remaining emitters are `predictable.EmitScheduledNetworkInterface`,
 - 1,200 cycles of randomized NoC transactions with response backpressure
 - A traffic-independent response bound of one schedule frame plus two cycles
 - One deliberately traffic-dependent schedule mutant per scheduled component
+- Maximum-distance read/write transactions through the registered 4x4 XY mesh
+- 5,200 cycles of randomized mesh traffic checked against a memory oracle
+- Stalled-response stability and a 206-cycle accepted-request bound
+- A traffic-dependent mesh-schedule mutant detected by the checker
+- A 12-processor distributed dot product using all four memories; result 364
+  after 2,111 simulated cycles
 
-The complete suite currently contains 27 tests. Randomized checks sweep edge,
+The complete suite currently contains 32 tests. Randomized checks sweep edge,
 non-power-of-two, and larger parameter combinations rather than exercising only
 one instance per generator. Verilator lint, generic Yosys synthesis, and iCE40
 technology mapping cover all default configurations. Generated RTL and reports

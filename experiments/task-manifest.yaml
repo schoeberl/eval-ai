@@ -64,3 +64,13 @@ tasks:
     transaction_policy: one-outstanding-per-initiator
     response_bound: nodes-times-slot-length-plus-two
     mutant: response-dependent-schedule
+
+  - id: time-predictable-mesh4x4
+    contract: spec/time-predictable-mesh4x4.md
+    randomized_cycles: 5200
+    configurations:
+      - {processors: 12, memories: 4, words_per_memory: 16, data_width: 32, slot_length: 16}
+    transaction_policy: one-outstanding-per-processor
+    response_bound_cycles: 206
+    application: distributed-dot-product-12-elements
+    mutant: traffic-dependent-schedule

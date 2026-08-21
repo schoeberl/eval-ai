@@ -6,7 +6,7 @@
 \usepackage{graphicx}
 \usepackage{textcomp}
 \usepackage{xcolor}
-\usepackage{balance}
+\usepackage{tikz}
 \usepackage[hidelinks]{hyperref}
 
 \title{Prompt-to-Predictable RTL: Evaluating AI-Generated
@@ -35,10 +35,12 @@ synthesizable Chisel hardware from explicit functional and timing contracts.
 The proposed evaluation combines independent cycle-level reference models,
 deterministic and randomized simulation, mutation testing, and synthesis. A
 pilot study progresses from an arbiter and bounded FIFO through a scheduled
-network interface, static router, queued crossbar, and an integrated read/write
-memory NoC. The six generated designs pass 27 simulator-backed tests, including
-10,200 randomized cycles, and the checkers detect six deliberately faulty
-mutants. Verilator accepts every
+network interface, static router, queued crossbar, and two read/write memory
+NoCs, culminating in a registered 4$\times$4 mesh with 12 processors and four
+memories. The seven generated designs pass 32 simulator-backed tests, including
+15,400 randomized cycles, and the checkers detect seven deliberately faulty
+mutants. A distributed dot product uses all processors and memories and returns
+the expected result after 2,111 cycles. Verilator accepts every
 emitted SystemVerilog design, and generic plus iCE40-targeted Yosys synthesis
 succeeds. These initial results establish a reproducible foundation for evaluating
 time-predictable interconnect components without claiming formal verification.
@@ -70,7 +72,7 @@ its intended service schedule.
 This work studies specification-to-Chisel generation for time-predictable
 components. Its contributions are an explicit cycle-level contract format, an
 empirical validation method that distinguishes functional from temporal bugs,
-and an open Chisel artifact containing six progressively integrated
+and an open Chisel artifact containing seven progressively integrated
 interconnect components. The study makes no formal-verification claim;
 conclusions are limited to the tested parameters, traces, and tool versions.
 
@@ -151,21 +153,71 @@ will not be included in the model context during controlled runs. This is
 important because open-source time-predictable designs may have appeared in
 model training data.
 
-A preregisterable repeated-generation protocol accompanies the artifact. It
-specifies 20 fresh implementation contexts per task, at most two repair turns,
-fixed configurations and seeds, and separate contexts for implementation,
-checker, and mutant generation. First-pass and final success rates will be
-reported with Wilson intervals; all failures remain in the denominator. The
-protocol and machine-readable run schema are complete, but the repeated runs
-have not yet been executed and are not results of this pilot.
+A repeated-generation protocol accompanies the artifact: 20 fresh contexts per
+task, at most two repairs, fixed seeds, and isolated implementation, checker,
+and mutant generation. It specifies first-pass and final rates with Wilson
+intervals and retains all failures. These runs are not pilot results.
 
 \subsection{Component Progression}
-The benchmark progresses from an arbiter and bounded FIFO to a network
-interface, router, queued crossbar, and an integrated memory NoC. Complexity is
-increased only after the previous component meets its contract. Future work
-will compose multiple scheduled stages into a small multi-hop NoC. The primary
-metrics are compile success, test success, repair iterations, detected mutants,
-observed latency and jitter, area, and maximum clock frequency.
+The benchmark progresses from an arbiter and FIFO through scheduled network
+components to single- and multi-hop memory NoCs. Each stage must meet its
+contract before integration. Metrics include compilation, tests, repairs,
+mutant detection, latency, jitter, area, and frequency.
+
+\subsection{\texorpdfstring{4$\times$4}{4x4} Demonstrator}
+Figure~\ref{fig:mesh-setup} shows the implemented system.
+Sixteen routers form a bidirectional 4$\times$4 mesh. Four memory endpoints
+occupy the corners, and the other 12 tiles contain processor initiators. The
+corner placement deliberately includes long processor--memory paths and makes
+the maximum processor-to-memory Manhattan distance five hops.
+
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}[
+      x=0.78cm,
+      y=0.68cm,
+      tile/.style={draw, rounded corners=1pt, minimum width=0.54cm,
+        minimum height=0.40cm, inner sep=1pt, font=\scriptsize},
+      processor/.style={tile, fill=blue!8},
+      memory/.style={tile, very thick, fill=orange!25},
+      link/.style={draw, line width=0.45pt}
+    ]
+    \node[memory]    (n00) at (0,3) {$M_0$};
+    \node[processor] (n10) at (1,3) {$P_0$};
+    \node[processor] (n20) at (2,3) {$P_1$};
+    \node[memory]    (n30) at (3,3) {$M_1$};
+
+    \node[processor] (n01) at (0,2) {$P_2$};
+    \node[processor] (n11) at (1,2) {$P_3$};
+    \node[processor] (n21) at (2,2) {$P_4$};
+    \node[processor] (n31) at (3,2) {$P_5$};
+
+    \node[processor] (n02) at (0,1) {$P_6$};
+    \node[processor] (n12) at (1,1) {$P_7$};
+    \node[processor] (n22) at (2,1) {$P_8$};
+    \node[processor] (n32) at (3,1) {$P_9$};
+
+    \node[memory]    (n03) at (0,0) {$M_2$};
+    \node[processor] (n13) at (1,0) {$P_{10}$};
+    \node[processor] (n23) at (2,0) {$P_{11}$};
+    \node[memory]    (n33) at (3,0) {$M_3$};
+
+    \foreach \row in {0,1,2,3} {
+      \draw[link] (n0\row) -- (n1\row);
+      \draw[link] (n1\row) -- (n2\row);
+      \draw[link] (n2\row) -- (n3\row);
+    }
+    \foreach \column in {0,1,2,3} {
+      \draw[link] (n\column0) -- (n\column1);
+      \draw[link] (n\column1) -- (n\column2);
+      \draw[link] (n\column2) -- (n\column3);
+    }
+  \end{tikzpicture}
+  \caption{Implemented 4$\times$4 mesh demonstrator. Each box is a router tile;
+  $P_i$ denotes a processor endpoint and the bold $M_i$ boxes denote memory
+  endpoints. Every line represents a pair of unidirectional links.}
+  \label{fig:mesh-setup}
+\end{figure}
 
 \subsection{Pilot TDMA Arbiter}
 The pilot has $N$ clients and slots of $L$ cycles. Client $i$ owns one slot per
@@ -193,15 +245,12 @@ permutations; every input is connected to every output once per frame. Invalid
 inputs leave only their scheduled outputs idle rather than triggering dynamic
 arbitration.
 
-The fifth component combines $P$ conservative input FIFOs with the same static
-crossbar. Each flit carries a destination and departs only when the current
-permutation connects its input to that destination. A flit at a queue head
-therefore receives a service opportunity within one frame. Later flits cannot
-pass it, so destination order can cause deliberate head-of-line blocking. This
-is a simple baseline whose timing is explicit, not a throughput-optimized
-router. Since an accepted item has at most $D-1$ older items ahead and each head
-receives service within one period or frame, the interface and crossbar bounds
-are $D$ periods and $D$ frames, respectively.
+The fifth component adds $P$ conservative input FIFOs. A destination-bearing
+flit departs only when the current permutation connects its input. Each head
+therefore receives one opportunity per frame; later flits cannot pass it, so
+destination order deliberately permits head-of-line blocking. With at most
+$D-1$ older items, the interface and crossbar bounds are $D$ periods and $D$
+frames, respectively.
 
 \subsection{Memory Transaction NoC}
 The sixth component couples the static request permutation to its inverse
@@ -217,16 +266,50 @@ other traffic. This conservative baseline supports parallel accesses to
 different banks; tags, byte enables, and multiple outstanding transactions are
 left for later extensions with an explicit credit contract.
 
+\subsection{Registered Multi-Hop Memory Mesh}
+The final component instantiates one registered X-then-Y router per tile in
+Fig.~\ref{fig:mesh-setup}. Each request contains a two-bit memory identifier,
+local word address, full-word read/write command, and write data. The four
+corner endpoints contain independent 16-word, 32-bit synchronous memories;
+responses follow a deterministic XY path to their source. Each processor has a
+pending-request register, permits one outstanding transaction, and holds a
+returned response until it is consumed.
+
+The baseline deliberately admits only one packet at a time. Processor $i$ owns
+one 16-cycle slot in a 192-cycle global frame and can inject only at the first
+cycle of that slot. The five-hop maximum route, synchronous memory access, and
+registered return path require at most 14 cycles from injection to
+response-valid. A 16-cycle slot therefore prevents adjacent transactions from
+overlapping. If a request is accepted just after its opportunity, it waits at
+most one frame, giving the traffic-independent bound
+\begin{equation}
+  t_{\mathrm{response}} - t_{\mathrm{accept}} \leq 12\cdot16+14=206
+  \quad\text{cycles}.
+\end{equation}
+This conservative organization leaves bandwidth unused, but removes dynamic
+arbitration and makes the bound independent of destinations, competing
+requests, idle slots, and response backpressure.
+
+\subsection{Example Application}
+We exercise the mesh with a distributed dot product over 12 pairs. Processor
+$P_i$ computes $(i+1)(12-i)$ locally and writes the product to memory
+$M_{i\bmod4}$ at address $\lfloor i/4\rfloor$. Processors $P_0$--$P_3$ then
+read the three products in one memory each, compute partial sums, and publish
+them at address 3. Finally, $P_0$ reads the four partial sums, writes the total
+to $M_0$ address 4, and $P_{11}$ reads it back. This mapping exercises every
+processor endpoint, all memories, both transaction directions, and paths of
+different lengths without assuming shared caches or atomic operations.
+
 \section{Results}
 The pilot uses Chisel 7.7.0, Scala 2.13.18, Verilator 5.050, Yosys 0.67, and
 deterministic random seeds. Table~\ref{tab:validation} summarizes the tests. All
-27 pass. The randomized cycles include unit-length schedules and
+32 pass. The randomized cycles include unit-length schedules and
 non-power-of-two sizes. The arbiter mutant skips a client, the FIFO mutant wraps
 a pointer early, and each earlier network-path mutant incorrectly stops
 schedule time when idle. The memory NoC mutant instead stops the schedule under
-response backpressure. The independent checkers detect all six mutants. The
-memory NoC tests additionally stall response consumers and check the stated
-round-trip bound.
+response backpressure. The mesh mutant freezes global TDMA time while a packet
+is active. The independent checkers detect all seven mutants. Both memory-NoC
+tests stall response consumers and check their stated round-trip bounds.
 
 \begin{table}[htbp]
   \caption{Component validation summary}
@@ -242,6 +325,7 @@ round-trip bound.
     Static router & 2 & 2000 & Detected \\
     Queued crossbar & 3 & 1500 & Detected \\
     Memory NoC & 3 & 1200 & Detected \\
+    4$\times$4 mesh and application & 3 & 5200 & Detected \\
     \hline
   \end{tabular}
 \end{table}
@@ -252,7 +336,7 @@ reports post-synthesis structure for the default four-client/port, 32-bit
 configurations. Generic cell counts establish synthesis completion, while the
 iCE40 mapping gives reproducible LUT, flip-flop, and block-RAM estimates. The
 first five configurations use no block RAM at their shallow FIFO depths; the
-four 16-word, 32-bit NoC banks infer eight iCE40 RAM blocks. These are
+four 16-word, 32-bit banks in either NoC infer eight iCE40 RAM blocks. These are
 pre-place-and-route counts, not frequency or final utilization results.
 
 \begin{table}[htbp]
@@ -269,6 +353,7 @@ pre-place-and-route counts, not frequency or final utilization results.
     Static router & 400 & 270 & 3 & 0 \\
     Queued crossbar & 1644 & 893 & 574 & 0 \\
     Memory NoC & 7795 & 1174 & 444 & 8 \\
+    4$\times$4 memory mesh & 13638 & 2891 & 1832 & 8 \\
     \hline
   \end{tabular}
 \end{table}
@@ -292,6 +377,18 @@ to 1,174 LUTs and 444 flip-flops while inferring eight RAM blocks. CIRCT's
 Yosys-compatible lowering was also required to avoid unsupported packed local
 arrays. Neither improvement changes the transaction or timing contract.
 
+\subsection{Application Simulation}
+The dot-product simulation issues 34 memory transactions: 12 product writes,
+12 product reads, four partial-sum writes, four partial-sum reads, one result
+write, and one independent readback. The partial sums are 88, 94, 94, and 88;
+their total is the expected 364. The six simulation phases---scatter, local
+gather, partial publication, reduction, result publication, and readback---take
+199, 576, 192, 776, 184, and 184 cycles, respectively, for 2,111 cycles total.
+The test drives the same ready/valid interfaces used by randomized verification
+and checks every response before advancing the dependent computation. The
+cycle count is an execution measurement for this mapping and initial schedule,
+not a claim of application-level worst-case optimality.
+
 \section{Discussion}
 Simulation cannot establish correctness for untested traces or parameter
 values. A test can also share the same misunderstanding as the generated
@@ -307,14 +404,14 @@ Repeated fresh runs are necessary because a single successful artifact is a
 case study rather than a model evaluation.
 
 \section{Conclusion}
-\balance
 This paper proposes cycle-level time predictability as an evaluation dimension
-for AI-generated hardware. Six Chisel components pass directed, randomized,
+for AI-generated hardware. Seven Chisel components pass directed, randomized,
 and mutation-oriented simulation, lint without errors, and complete generic and
-iCE40-targeted synthesis. The next steps are execution of the controlled
-repeated-generation protocol, byte-enabled and tagged transactions,
-place-and-route sweeps, and a multi-hop static NoC with measured end-to-end
-latency and jitter.
+iCE40-targeted synthesis. The 4$\times$4 memory mesh additionally executes a
+12-processor dot product and satisfies its 206-cycle transaction bound in the
+tested traces. The next steps are execution of the controlled repeated-generation
+protocol, byte-enabled and tagged transactions, less conservative static
+schedules, and place-and-route sweeps with measured frequency.
 
 \section*{Acknowledgment}
 OpenAI Codex (model \texttt{gpt-5.6-sol}, medium reasoning setting; accessed
