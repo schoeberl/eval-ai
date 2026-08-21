@@ -1,0 +1,15 @@
+.bsp/
+.idea/
+.metals/
+.scala-build/
+build/
+generated/
+output/
+target/
+tmp/
+
+doc/*.aux
+doc/*.bbl
+doc/*.blg
+doc/*.log
+doc/*.out

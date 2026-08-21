@@ -8,7 +8,8 @@
 \usepackage{xcolor}
 \usepackage[hidelinks]{hyperref}
 
-\title{Paper Title}
+\title{Prompt-to-Predictable RTL: Evaluating AI-Generated
+Time-Predictable Hardware in Chisel}
 
 \author{
   \IEEEauthorblockN{Author Name}
@@ -25,44 +26,181 @@
 \maketitle
 
 \begin{abstract}
-This document provides an IEEE-style starting point for the paper. Replace this
-text with a concise summary of the problem, method, principal results, and main
-conclusion.
+Large language models can generate register-transfer-level designs, but
+existing evaluations primarily measure syntactic and functional correctness.
+For real-time systems, correctness also includes predictable cycle-level
+behavior. This paper investigates whether an AI coding agent can generate
+synthesizable Chisel hardware from explicit functional and timing contracts.
+The proposed evaluation combines independent cycle-level reference models,
+deterministic and randomized simulation, mutation testing, and synthesis. A
+pilot study applies the method to a non-work-conserving time-division
+multiplexing arbiter and a bounded FIFO with explicit boundary timing. The
+generated designs pass eight simulator-backed tests, including 3,000 randomized
+cycles, detect one schedule and one pointer-wrap mutation, and emit
+synthesizable SystemVerilog. These initial results establish a reproducible
+foundation for evaluating more complex time-predictable interconnect
+components without claiming formal verification.
 \end{abstract}
 
 \begin{IEEEkeywords}
-IEEE, research paper, LaTeX, keywords
+large language models, hardware generation, Chisel, real-time systems,
+time predictability, network-on-chip
 \end{IEEEkeywords}
 
 \section{Introduction}
-Introduce the research problem, explain its importance, and summarize the
-paper's main contributions.
+Large language models (LLMs) are increasingly capable of producing hardware
+description language code. Benchmarks such as VerilogEval evaluate generated
+designs by compiling and comparing simulation results with golden solutions
+\cite{liu:verilogeval:2023}. More recent work extends evaluation to realistic
+intellectual-property blocks and stronger verification environments
+\cite{jin:realbench:2025}. These approaches answer whether generated hardware
+is functionally correct, but they do not directly address whether its timing is
+simple enough to analyze and repeatable enough for hard real-time systems.
+
+Time-predictable architectures deliberately avoid or regulate dynamic resource
+sharing. T-CREST demonstrated this approach across processor, memory, and
+network components \cite{t-crest:2015}. S4NoC uses a static time-division
+multiplexing schedule to eliminate contention between flows
+\cite{t-crest:s4noc}. Such designs provide a useful challenge for AI-generated
+hardware because a module may compute the correct values while still violating
+its intended service schedule.
+
+This work studies specification-to-Chisel generation for time-predictable
+components. Its contributions are an explicit cycle-level contract format, an
+empirical validation method that distinguishes functional from temporal bugs,
+and an open Chisel artifact containing a TDMA arbiter and bounded FIFO. The
+study makes no formal-verification claim; conclusions are limited to the tested
+parameters and input traces.
 
 \section{Related Work}
-Review the most relevant prior work and clarify how the present contribution
-differs from existing approaches. The T-CREST project presented a
-time-predictable multicore architecture for embedded systems
-\cite{t-crest:2015}.
+Chisel embeds hardware construction in Scala and supports parameterized
+generators \cite{chisel:dac2012}. This makes structural design choices and
+configuration sweeps explicit in a general-purpose programming language, but
+also gives an AI agent two semantic layers---Scala execution and generated
+hardware---to handle correctly. Prior AI-to-RTL benchmarks largely target
+Verilog and emphasize compilation and functional simulation
+\cite{liu:verilogeval:2023,jin:realbench:2025}. Our focus is complementary:
+the generated implementation is accepted only when its observed cycle schedule
+matches a traffic-independent reference model.
+
+Time-predictable NoCs replace dynamic arbitration with static schedules. S4NoC
+shows that a minimal statically scheduled network can serve real-time
+multicores \cite{s4noc:nocarc2019}. The present work does not propose a new NoC
+at this stage. Instead, it uses components inspired by this design discipline
+as a demanding and measurable target for AI-based hardware generation.
 
 \section{Methodology}
-Describe the research design, data, models, experimental setup, and evaluation
-criteria in enough detail to support reproducibility.
+Each experiment starts from a natural-language contract that separates
+functional behavior from timing behavior. The contract defines parameters,
+ports, reset state, per-cycle state transitions, and externally observable
+service guarantees. The AI agent generates Chisel from this contract. Tests
+compare the design cycle by cycle with a compact Scala reference model rather
+than reusing the implementation logic.
+
+Validation has four layers. First, directed traces cover reset, wraparound,
+idle inputs, and continuously asserted requests. Second, seeded randomized
+traces exercise combinations of requests reproducibly. Third, deliberately
+faulty mutants evaluate whether the checker detects plausible scheduling bugs.
+Fourth, Chisel elaboration and Verilator linting establish that the result is
+synthesizable SystemVerilog. Later experiments will add coverage measurements,
+parameter sweeps, and FPGA synthesis results.
+
+To reduce circular validation, generation runs for designs, reference models,
+and mutations will be recorded separately. Public reference implementations
+will not be included in the model context during controlled runs. This is
+important because open-source time-predictable designs may have appeared in
+model training data.
+
+\subsection{Component Progression}
+The benchmark progresses from arbiters and bounded FIFOs to network interfaces,
+routers, and finally a small statically scheduled NoC. Complexity is increased
+only after the previous component meets its contract. The primary metrics are
+compile success, test success, repair iterations, detected mutants, observed
+latency and jitter, area, and maximum clock frequency.
+
+\subsection{Pilot TDMA Arbiter}
+The pilot has $N$ clients and slots of $L$ cycles. Client $i$ owns one slot per
+frame of $NL$ cycles. A grant is asserted only when the owner requests service.
+Unused slots remain idle rather than being lent to another client; consequently
+request traffic cannot alter the schedule seen by other clients. Reset selects
+client zero and the first cycle of its slot.
+
+\subsection{Bounded FIFO}
+The second component is a parameterized FIFO of depth $D$. Its conservative
+cycle contract deliberately excludes combinational bypass and full-state
+replacement. Thus, a word accepted into an empty FIFO becomes visible on the
+next cycle. When full, the FIFO rejects an enqueue even if a dequeue occurs in
+the same cycle; space becomes available on the next cycle. These choices cost
+boundary throughput but make acceptance and visibility depend only on the
+occupancy observed at the start of a cycle. The checker uses an independent
+software queue and exercises a non-power-of-two depth to expose pointer-wrap
+errors.
 
 \section{Results}
-Present the principal findings. Figures and tables should be numbered, titled,
-and discussed in the text.
+The pilot uses Chisel 7.7.0, Scala 2.13.18, Verilator 5.050, and deterministic
+random seeds. Table~\ref{tab:pilot} summarizes the current tests. All eight
+pass. The arbiter mutation skips the final client, while the FIFO mutation
+wraps its write pointer one entry early. The independent checkers detect both.
+Chisel elaboration emits SystemVerilog for both components, and Verilator
+reports no lint error; the FIFO produces unused-signal warnings for internal
+wires introduced around simulation assertions.
+
+\begin{table}[htbp]
+  \caption{Current component validation}
+  \label{tab:pilot}
+  \centering
+  \begin{tabular}{lrl}
+    \hline
+    Test & Cycles & Result \\
+    \hline
+    Arbiter: continuous requests & 24 & Pass \\
+    Arbiter: unused slots & 18 & Pass \\
+    Arbiter: randomized requests & 1000 & Pass \\
+    Arbiter: schedule mutation & 16 & Detected \\
+    FIFO: order and wraparound & 8 & Pass \\
+    FIFO: boundary timing & 4 & Pass \\
+    FIFO: randomized traffic & 2000 & Pass \\
+    FIFO: pointer mutation & 6 & Detected \\
+    \hline
+  \end{tabular}
+\end{table}
+
+These results demonstrate that the experimental infrastructure can distinguish
+a correct fixed schedule from a plausible faulty implementation. They are not
+yet evidence that LLM-generated hardware is generally time-predictable; that
+claim requires repeated isolated generations and the full component suite.
 
 \section{Discussion}
-Interpret the results, identify limitations, and explain their broader
-implications.
+Simulation cannot establish correctness for untested traces or parameter
+values. A test can also share the same misunderstanding as the generated
+design. Independent reference models, mutation testing, seeded traces, and
+explicit contracts reduce this risk but do not eliminate it. The final study
+must therefore report the exact tested configurations and avoid the language
+of proof.
+
+Training-data contamination is another threat. T-CREST, Patmos, and S4NoC are
+public projects. Controlled tasks will use new interfaces and configurations,
+withhold golden implementations, and retain complete prompts and agent logs.
+Repeated fresh runs are necessary because a single successful artifact is a
+case study rather than a model evaluation.
 
 \section{Conclusion}
-Summarize the contribution and suggest directions for future work.
+This paper proposes cycle-level time predictability as an evaluation dimension
+for AI-generated hardware. The initial Chisel arbiter and FIFO pass directed,
+randomized, and mutation-oriented simulation and produce synthesizable
+SystemVerilog. The next steps are to add a network interface and router, repeat
+generation under controlled contexts, and quantify timing, area, frequency,
+and repair effort across parameterized designs.
 
 \section*{Acknowledgment}
-Add acknowledgments or funding information here, if applicable.
+OpenAI Codex (model \texttt{gpt-5.6-sol}, medium reasoning setting; accessed
+21 August 2026) was used to generate all research code and the entire
+manuscript, including the title, abstract, section text, bibliography
+integration, and \LaTeX{} source, based on prompts and research direction
+supplied by the human authors. No portion of the research code or manuscript
+was written without generative-AI assistance.
 
 \bibliographystyle{IEEEtran}
-\bibliography{msbib}
+\bibliography{msbib,ai-rtl}
 
 \end{document}
