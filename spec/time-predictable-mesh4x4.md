@@ -1,65 +1,68 @@
-# Time-predictable 4x4 memory mesh contract
+# Distributed-static 4x4 memory mesh contract
 
-This component is the first multi-hop demonstrator. Sixteen registered routers
-form a bidirectional 4x4 mesh. Four synchronous memories occupy the corners,
-and twelve processor initiators occupy the remaining tiles. Deterministic XY
-routing and a global processor TDMA schedule remove dynamic arbitration from
-the initial design.
+Sixteen registered routers form a bidirectional 4x4 mesh. Four synchronous
+memories occupy the corners and twelve processor initiators occupy the other
+tiles. Every router output has its own periodic TDM table. An elaboration-time
+schedule reserves complete request and response circuits, allowing packets on
+non-conflicting links to advance concurrently without run-time arbitration.
 
-## Topology
+## Topology and parameters
 
-Tiles are numbered in row-major order. Memories occupy `(0,0)`, `(3,0)`,
-`(0,3)`, and `(3,3)`. Processor identifiers `0` through `11` fill the other
-tiles in row-major order. Neighboring routers have one registered channel in
-each direction. The maximum processor-to-memory Manhattan distance is five
-hops.
+- Tiles are numbered in row-major order.
+- Memories occupy `(0,0)`, `(3,0)`, `(0,3)`, and `(3,3)`.
+- Processor identifiers `0` through `11` fill the remaining tiles in row-major
+  order.
+- `wordsPerMemory >= 12` and `dataWidth >= 1`.
+- The default static frame contains 16 cycles.
+- The maximum processor-to-memory Manhattan distance is five hops.
 
-## Parameters
+## Offline schedule
 
-- `wordsPerMemory >= 12`: full words in each memory.
-- `dataWidth >= 1`: full-word request and response width.
-- `slotLength >= 15`: cycles reserved for each processor slot.
-- The default slot length is 16 cycles.
-- One frame contains `12 * slotLength` cycles.
+1. Each of the 48 processor/memory pairs receives one launch phase per frame.
+2. Requests and responses use deterministic X-then-Y paths.
+3. A reservation advances by one link in each successive cycle. Local memory
+   delivery, synchronous access, response injection, and processor delivery are
+   included in the reservation.
+4. For every router and phase, no two circuits select the same input or output.
+   Endpoint injection conflicts are also prohibited.
+5. A router output either forwards the input selected by its table or remains
+   idle. Packet validity, destination, and backpressure cannot change the table
+   or global phase.
+6. Distinct inputs may be connected to distinct outputs in the same router and
+   cycle. Multiple non-conflicting links and packets may therefore be active.
+7. An unused reservation remains idle and is never reassigned dynamically.
 
 ## Transaction interface
 
-Each processor has a ready/valid request channel carrying a memory identifier,
-local word address, read/write command, and write data. Each processor also has
-a ready/valid response channel. Writes return an acknowledgement with zero
-response data. A processor may have at most one accepted transaction
-outstanding.
+Each processor has a ready/valid request channel carrying a two-bit memory
+identifier, local word address, full-word read/write command, and write data.
+The two-bit field encodes exactly the four memories. Each processor also has a
+ready/valid response channel. Writes return an acknowledgement with zero data.
+A processor may have at most one accepted transaction outstanding.
 
 ## Functional contract
 
-1. An accepted request is injected only in its processor's assigned slot.
-2. Requests use deterministic X-then-Y routing to the selected corner memory.
-3. Reads return the most recently written word at the selected memory and
-   local address. Power-up memory contents are unspecified.
-4. Writes update one full word and return one acknowledgement.
-5. Responses follow a deterministic XY path to the issuing processor.
-6. A response remains stable until the processor accepts it.
-7. Local addresses outside the configured memory are not accepted. The
-   two-bit memory field encodes exactly the four implemented memories.
+1. An accepted request waits for the reserved launch phase of its selected
+   processor/memory circuit.
+2. Reads return the most recently written word at the selected memory and local
+   address. Power-up contents are unspecified.
+3. Writes update one full word and return one acknowledgement.
+4. A response follows its statically reserved return circuit to the issuer and
+   remains stable until accepted.
+5. Local addresses outside the configured memory are not accepted.
 
 ## Timing contract
 
-1. Reset selects processor zero and cycle zero of its slot.
-2. Slot time advances independently of requests, memory contents, and response
-   backpressure. Empty processor slots remain idle.
-3. At most one packet is present in the mesh. Consequently no router performs
-   traffic-dependent arbitration.
-4. Each router advances a packet by one hop per cycle.
-5. A memory access takes one cycle, and endpoint response capture takes one
-   cycle.
-6. A maximum-distance transaction raises response valid 14 cycles after its
-   slot begins: five request hops, endpoint/router cycles, five response hops,
-   and response capture.
-7. A request accepted in cycle `c` raises response valid no later than
-   `c + 12 * slotLength + 14`.
-8. Response backpressure can delay acceptance at that processor but cannot
-   affect the mesh schedule or another processor's bound.
+1. Reset selects phase zero. Phase advances modulo the frame length regardless
+   of requests, idle circuits, memory contents, or response backpressure.
+2. For a route of `d` hops, response valid is raised `2*d + 4` cycles after
+   injection. The maximum is therefore 14 cycles for `d = 5`.
+3. A request accepted in cycle `c` raises response valid no later than one frame
+   plus 14 cycles after `c`. For the 16-cycle default frame, the bound is
+   `c + 30`.
+4. Response backpressure can delay acceptance at its processor, but cannot
+   affect another circuit or the global phase.
 
-This deliberately low-throughput baseline establishes a simple, auditable
-multi-hop bound. Later work can overlap non-conflicting routes using an
-offline-generated static schedule while preserving the same endpoint protocol.
+This baseline uses a cyclic circuit schedule rather than buffering and dynamic
+arbitration. Later work can optimize the offline placement objective or add
+multiple outstanding transactions while retaining the same per-link tables.

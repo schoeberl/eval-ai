@@ -65,10 +65,21 @@ class TimePredictableMesh4x4Spec extends AnyFunSpec with ChiselSim {
   }
 
   describe("TimePredictableMesh4x4") {
+    it("constructs one conflict-free circuit per processor/memory pair") {
+      val schedule = StaticMeshSchedule.build(frameLength = 16)
+      assert(schedule.flows.size == 48)
+      assert(schedule.maximumDistance == 5)
+      assert(schedule.maximumInjectionToResponseLatency == 14)
+      assert(schedule.acceptedRequestBound == 30)
+      assert(schedule.actions.groupBy(a => (a.phase, a.tile, a.output)).forall(_._2.size == 1))
+      assert(schedule.actions.groupBy(a => (a.phase, a.tile, a.input)).forall(_._2.size == 1))
+      assert(schedule.flows.groupBy(_.processor).forall(_._2.map(_.launchPhase).distinct.size == 4))
+    }
+
     it("serves the maximum-distance processor-to-memory route within the bound") {
-      val slotLength = 16
-      val latencyBound = processors * slotLength + 14
-      simulate(new TimePredictableMesh4x4(wordsPerMemory = 16, dataWidth = 32, slotLength)) { dut =>
+      val frameLength = 16
+      val latencyBound = frameLength + 14
+      simulate(new TimePredictableMesh4x4(wordsPerMemory = 16, dataWidth = 32, frameLength)) { dut =>
         driveIdle(dut)
         var cycle = 0
         val write = transact(
@@ -90,6 +101,40 @@ class TimePredictableMesh4x4Spec extends AnyFunSpec with ChiselSim {
         )
         assert(write._2 <= latencyBound)
         assert(read._2 <= latencyBound)
+        info(s"maximum-distance write/read latencies were ${write._2}/${read._2} cycles")
+      }
+    }
+
+    it("carries transactions concurrently on non-conflicting links") {
+      simulate(new TimePredictableMesh4x4(wordsPerMemory = 16, dataWidth = 32, frameLength = 16)) { dut =>
+        driveIdle(dut)
+        for (processor <- 0 until processors) {
+          dut.io.requestValid(processor).poke(true.B)
+          dut.io.requestWrite(processor).poke(true.B)
+          dut.io.requestMemory(processor).poke((processor % 4).U)
+          dut.io.requestAddress(processor).poke(processor.U)
+          dut.io.requestWriteData(processor).poke((0x1000 + processor).U)
+          dut.io.responseReady(processor).poke(true.B)
+          assert(dut.io.requestReady(processor).peek().litToBoolean)
+        }
+        dut.clock.step()
+        for (processor <- 0 until processors) dut.io.requestValid(processor).poke(false.B)
+
+        var maximumPackets = 0
+        var maximumActiveLinks = 0
+        var responses = Set.empty[Int]
+        for (_ <- 0 until 80) {
+          maximumPackets = maximumPackets.max(dut.io.networkPackets.peek().litValue.toInt)
+          maximumActiveLinks = maximumActiveLinks.max(dut.io.activeLinks.peek().litValue.toInt)
+          for (processor <- 0 until processors) {
+            if (dut.io.responseValid(processor).peek().litToBoolean) responses += processor
+          }
+          dut.clock.step()
+        }
+        assert(responses == (0 until processors).toSet)
+        assert(maximumPackets >= 2, "the distributed schedule never overlapped packets")
+        assert(maximumActiveLinks >= 2, "the distributed schedule never used links concurrently")
+        info(s"observed $maximumPackets simultaneous packets and $maximumActiveLinks active links")
       }
     }
 
@@ -106,24 +151,26 @@ class TimePredictableMesh4x4Spec extends AnyFunSpec with ChiselSim {
     }
 
     it("matches a memory oracle under randomized traffic and response stalls") {
-      val (words, slotLength) = (16, 16)
-      val latencyBound = processors * slotLength + 14
+      val (words, frameLength) = (16, 16)
+      val latencyBound = frameLength + 14
       val random = new Random(0x4d455348)
-      simulate(new TimePredictableMesh4x4(words, dataWidth = 32, slotLength)) { dut =>
+      simulate(new TimePredictableMesh4x4(words, dataWidth = 32, frameLength)) { dut =>
         driveIdle(dut)
         val memory = Array.fill(4, words)(0)
         val initialized = Array.fill(4, words)(false)
         var offers = Vector.fill[Option[Operation]](processors)(None)
         var expected = Vector.fill[Option[Expected]](processors)(None)
         var stalled = Vector.fill[Option[(Boolean, BigInt)]](processors)(None)
-        var owner = 0
-        var slotCycle = 0
+        var expectedPhase = 0
         var reads = 0
         var writes = 0
+        var maximumPackets = 0
+        var maximumActiveLinks = 0
 
         for (cycle <- 0 until 5200) {
-          assert(dut.io.slotOwner.peek().litValue.toInt == owner)
-          assert(dut.io.cycleInSlot.peek().litValue.toInt == slotCycle)
+          assert(dut.io.phase.peek().litValue.toInt == expectedPhase)
+          maximumPackets = maximumPackets.max(dut.io.networkPackets.peek().litValue.toInt)
+          maximumActiveLinks = maximumActiveLinks.max(dut.io.activeLinks.peek().litValue.toInt)
           offers = Vector.tabulate(processors) { processor =>
             offers(processor).orElse {
               if (expected(processor).isEmpty && random.nextInt(4) != 0) {
@@ -188,31 +235,27 @@ class TimePredictableMesh4x4Spec extends AnyFunSpec with ChiselSim {
           }
 
           dut.clock.step()
-          if (slotCycle == slotLength - 1) {
-            slotCycle = 0
-            owner = (owner + 1) % processors
-          } else slotCycle += 1
+          expectedPhase = (expectedPhase + 1) % frameLength
         }
         assert(reads > 100)
         assert(writes > 100)
+        info(
+          s"randomized mesh completed $reads reads and $writes writes; " +
+            s"maximum concurrency was $maximumPackets packets/$maximumActiveLinks links"
+        )
       }
     }
 
     it("detects a traffic-dependent schedule mutation") {
-      val slotLength = 4
-      simulate(new TrafficDependentMeshScheduleMutant(processors, slotLength)) { dut =>
-        var owner = 0
-        var slotCycle = 0
+      val frameLength = 16
+      simulate(new TrafficDependentMeshScheduleMutant(frameLength)) { dut =>
+        var expectedPhase = 0
         var detected = false
         for (cycle <- 0 until 40) {
           dut.io.networkActive.poke((cycle >= 7 && cycle < 13).B)
-          detected ||= dut.io.owner.peek().litValue.toInt != owner
-          detected ||= dut.io.cycle.peek().litValue.toInt != slotCycle
+          detected ||= dut.io.phase.peek().litValue.toInt != expectedPhase
           dut.clock.step()
-          if (slotCycle == slotLength - 1) {
-            slotCycle = 0
-            owner = (owner + 1) % processors
-          } else slotCycle += 1
+          expectedPhase = (expectedPhase + 1) % frameLength
         }
         assert(detected, "schedule checker missed a traffic-dependent clock mutation")
       }
@@ -274,7 +317,7 @@ class MeshDotProductApplicationSpec extends AnyFunSpec with ChiselSim {
 
   describe("distributed dot-product application") {
     it("uses all processors and memories and stores the correct final sum") {
-      simulate(new TimePredictableMesh4x4(wordsPerMemory = 16, dataWidth = 32, slotLength = 16)) { dut =>
+      simulate(new TimePredictableMesh4x4(wordsPerMemory = 16, dataWidth = 32, frameLength = 16)) { dut =>
         driveIdle(dut)
         val products = Vector.tabulate(processors) { i => (i + 1) * (12 - i) }
         var totalCycles = 0
@@ -333,25 +376,16 @@ class MeshDotProductApplicationSpec extends AnyFunSpec with ChiselSim {
   }
 }
 
-/** Test-only mutant: network activity incorrectly freezes global TDMA time. */
-private class TrafficDependentMeshScheduleMutant(processors: Int, slotLength: Int) extends Module {
-  private val ownerWidth = math.max(1, log2Ceil(processors))
-  private val cycleWidth = math.max(1, log2Ceil(slotLength))
+/** Test-only mutant: network activity incorrectly freezes the shared phase. */
+private class TrafficDependentMeshScheduleMutant(frameLength: Int) extends Module {
+  private val phaseWidth = math.max(1, log2Ceil(frameLength))
   val io = IO(new Bundle {
     val networkActive = Input(Bool())
-    val owner = Output(UInt(ownerWidth.W))
-    val cycle = Output(UInt(cycleWidth.W))
+    val phase = Output(UInt(phaseWidth.W))
   })
-  val owner = RegInit(0.U(ownerWidth.W))
-  val cycle = RegInit(0.U(cycleWidth.W))
-  io.owner := owner
-  io.cycle := cycle
+  val phase = RegInit(0.U(phaseWidth.W))
+  io.phase := phase
   when(!io.networkActive) {
-    when(cycle === (slotLength - 1).U) {
-      cycle := 0.U
-      owner := Mux(owner === (processors - 1).U, 0.U, owner + 1.U)
-    }.otherwise {
-      cycle := cycle + 1.U
-    }
+    phase := Mux(phase === (frameLength - 1).U, 0.U, phase + 1.U)
   }
 }

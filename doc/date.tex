@@ -7,6 +7,7 @@
 \usepackage{textcomp}
 \usepackage{xcolor}
 \usepackage{tikz}
+\usepackage{balance}
 \usepackage[hidelinks]{hyperref}
 
 \title{Prompt-to-Predictable RTL: Evaluating AI-Generated
@@ -37,10 +38,11 @@ deterministic and randomized simulation, mutation testing, and synthesis. A
 pilot study progresses from an arbiter and bounded FIFO through a scheduled
 network interface, static router, queued crossbar, and two read/write memory
 NoCs, culminating in a registered 4$\times$4 mesh with 12 processors and four
-memories. The seven generated designs pass 32 simulator-backed tests, including
+memories. The seven generated designs pass 34 simulator-backed tests, including
 15,400 randomized cycles, and the checkers detect seven deliberately faulty
-mutants. A distributed dot product uses all processors and memories and returns
-the expected result after 2,111 cycles. Verilator accepts every
+mutants. Per-output TDM tables permit 11 packets and nine links to be active
+concurrently in the mesh trace. A distributed dot product uses all processors
+and memories and returns the expected result after 219 cycles. Verilator accepts every
 emitted SystemVerilog design, and generic plus iCE40-targeted Yosys synthesis
 succeeds. These initial results establish a reproducible foundation for evaluating
 time-predictable interconnect components without claiming formal verification.
@@ -147,16 +149,10 @@ each design survives logic lowering and technology mapping. Later experiments
 will add coverage measurements, broader parameter sweeps, and FPGA
 place-and-route results.
 
-To reduce circular validation, generation runs for designs, reference models,
-and mutations will be recorded separately. Public reference implementations
-will not be included in the model context during controlled runs. This is
-important because open-source time-predictable designs may have appeared in
-model training data.
-
-A repeated-generation protocol accompanies the artifact: 20 fresh contexts per
-task, at most two repairs, fixed seeds, and isolated implementation, checker,
-and mutant generation. It specifies first-pass and final rates with Wilson
-intervals and retains all failures. These runs are not pilot results.
+Controlled runs isolate design, checker, and mutant generation and withhold
+public implementations. An accompanying protocol specifies 20 fresh contexts
+per task, two repairs, fixed seeds, and Wilson intervals; these repeated runs
+are not pilot results.
 
 \subsection{Component Progression}
 The benchmark progresses from an arbiter and FIFO through scheduled network
@@ -219,76 +215,58 @@ the maximum processor-to-memory Manhattan distance five hops.
   \label{fig:mesh-setup}
 \end{figure}
 
-\subsection{Pilot TDMA Arbiter}
-The pilot has $N$ clients and slots of $L$ cycles. Client $i$ owns one slot per
-frame of $NL$ cycles. A grant is asserted only when the owner requests service.
-Unused slots remain idle rather than being lent to another client; consequently
-request traffic cannot alter the schedule seen by other clients. Reset selects
-client zero and the first cycle of its slot.
+\subsection{Fixed-Schedule TDMA Arbiter}
+The first component gives client $i$ one $L$-cycle slot per $NL$-cycle frame.
+An unused slot remains idle rather than being lent, so request traffic cannot
+alter another client's schedule.
 
 \subsection{Bounded FIFO}
-The second component is a parameterized FIFO of depth $D$. Its conservative
-cycle contract deliberately excludes combinational bypass and full-state
-replacement. Thus, a word accepted into an empty FIFO becomes visible on the
-next cycle. When full, the FIFO rejects an enqueue even if a dequeue occurs in
-the same cycle; space becomes available on the next cycle. These choices cost
-boundary throughput but make acceptance and visibility depend only on the
-occupancy observed at the start of a cycle. The checker uses an independent
-software queue and exercises a non-power-of-two depth to expose pointer-wrap
-errors.
+The depth-$D$ FIFO excludes combinational bypass and full-state replacement.
+An enqueue into an empty queue appears next cycle; a full queue rejects an
+enqueue even with a simultaneous dequeue. An independent software queue and a
+non-power-of-two depth expose ordering and pointer-wrap errors.
 
 \subsection{Scheduled Network Path}
-The third component buffers a source and emits one head word in a fixed slot of
-each period. Empty slots remain idle and cannot shift the schedule. The fourth
-component is an unbuffered $P$-port router that cycles through $P$ cyclic
-permutations; every input is connected to every output once per frame. Invalid
-inputs leave only their scheduled outputs idle rather than triggering dynamic
-arbitration.
-
-The fifth component adds $P$ conservative input FIFOs. A destination-bearing
-flit departs only when the current permutation connects its input. Each head
-therefore receives one opportunity per frame; later flits cannot pass it, so
-destination order deliberately permits head-of-line blocking. With at most
-$D-1$ older items, the interface and crossbar bounds are $D$ periods and $D$
-frames, respectively.
+The next components emit buffered words in fixed source slots and cycle a
+$P$-port router through $P$ permutations. Adding $P$ input FIFOs yields one
+service opportunity per head flit per frame; later flits cannot pass, exposing
+deliberate head-of-line blocking. The interface and crossbar bounds are $D$
+periods and $D$ frames.
 
 \subsection{Memory Transaction NoC}
-The sixth component couples the static request permutation to its inverse
-response permutation and connects $N$ initiators to $N$ synchronous memory
-banks. A request carries a bank, local word address, read/write command, and
-write data. Each initiator permits one outstanding transaction, so a stalled
-consumer cannot overflow a return buffer or affect another initiator's slots.
-In request phase $p$, initiator $i$ is connected to bank $(i+p) \bmod N$.
-The bank executes one full-word access, and the delayed inverse permutation
-returns read data or a write acknowledgment. A request accepted at cycle $c$
-therefore raises its response-valid signal by cycle $c+NL+2$, independent of
-other traffic. This conservative baseline supports parallel accesses to
-different banks; tags, byte enables, and multiple outstanding transactions are
-left for later extensions with an explicit credit contract.
+The sixth component connects $N$ initiators to $N$ synchronous banks using a
+static request permutation and its delayed inverse. It supports full-word reads,
+writes, acknowledgments, and one outstanding transaction per initiator. The
+response bound is $NL+2$ cycles; stalled consumers cannot affect other slots.
 
 \subsection{Registered Multi-Hop Memory Mesh}
-The final component instantiates one registered X-then-Y router per tile in
-Fig.~\ref{fig:mesh-setup}. Each request contains a two-bit memory identifier,
+The final component instantiates one registered static router per tile in
+Fig.~\ref{fig:mesh-setup}; offline paths use X-then-Y routing. Each request contains a two-bit memory identifier,
 local word address, full-word read/write command, and write data. The four
 corner endpoints contain independent 16-word, 32-bit synchronous memories;
 responses follow a deterministic XY path to their source. Each processor has a
 pending-request register, permits one outstanding transaction, and holds a
 returned response until it is consumed.
 
-The baseline deliberately admits only one packet at a time. Processor $i$ owns
-one 16-cycle slot in a 192-cycle global frame and can inject only at the first
-cycle of that slot. The five-hop maximum route, synchronous memory access, and
-registered return path require at most 14 cycles from injection to
-response-valid. A 16-cycle slot therefore prevents adjacent transactions from
-overlapping. If a request is accepted just after its opportunity, it waits at
-most one frame, giving the traffic-independent bound
+The elaboration-time scheduler assigns each of the 48 processor--memory pairs
+one launch phase in a 16-cycle frame and reserves its complete request and
+return circuit. Every router output stores a table selecting one input or idle
+in each phase. The scheduler rejects output conflicts, duplicated inputs, and
+endpoint-injection conflicts. Thus, distinct input/output pairs and disjoint
+links can operate concurrently, but validity and destinations never influence
+the selections. An absent packet leaves its reservations idle.
+
+Reservations advance by one registered hop per cycle. For Manhattan distance
+$d$, the request path, synchronous memory access, return injection, response
+path, and endpoint capture take $2d+4$ cycles. The five-hop maximum therefore
+requires 14 cycles from injection to response-valid. A request that has just
+missed its launch phase waits at most one 16-cycle frame, giving
 \begin{equation}
-  t_{\mathrm{response}} - t_{\mathrm{accept}} \leq 12\cdot16+14=206
+  t_{\mathrm{response}} - t_{\mathrm{accept}} \leq 16+14=30
   \quad\text{cycles}.
 \end{equation}
-This conservative organization leaves bandwidth unused, but removes dynamic
-arbitration and makes the bound independent of destinations, competing
-requests, idle slots, and response backpressure.
+The bound remains independent of competing requests, idle reservations, and
+response backpressure while exploiting spatial concurrency.
 
 \subsection{Example Application}
 We exercise the mesh with a distributed dot product over 12 pairs. Processor
@@ -303,11 +281,11 @@ different lengths without assuming shared caches or atomic operations.
 \section{Results}
 The pilot uses Chisel 7.7.0, Scala 2.13.18, Verilator 5.050, Yosys 0.67, and
 deterministic random seeds. Table~\ref{tab:validation} summarizes the tests. All
-32 pass. The randomized cycles include unit-length schedules and
+34 pass. The randomized cycles include unit-length schedules and
 non-power-of-two sizes. The arbiter mutant skips a client, the FIFO mutant wraps
 a pointer early, and each earlier network-path mutant incorrectly stops
 schedule time when idle. The memory NoC mutant instead stops the schedule under
-response backpressure. The mesh mutant freezes global TDMA time while a packet
+response backpressure. The mesh mutant freezes the shared phase while a packet
 is active. The independent checkers detect all seven mutants. Both memory-NoC
 tests stall response consumers and check their stated round-trip bounds.
 
@@ -325,10 +303,17 @@ tests stall response consumers and check their stated round-trip bounds.
     Static router & 2 & 2000 & Detected \\
     Queued crossbar & 3 & 1500 & Detected \\
     Memory NoC & 3 & 1200 & Detected \\
-    4$\times$4 mesh and application & 3 & 5200 & Detected \\
+    4$\times$4 mesh and application & 5 & 5200 & Detected \\
     \hline
   \end{tabular}
 \end{table}
+
+The all-processor directed trace reaches six simultaneous packets and four
+active links. Under 5,200 cycles of randomized requests and response stalls,
+the checker completes 1,546 reads and 1,629 writes and observes maxima of 11
+resident packets and nine active links. The global phase matches an independent
+modulo-16 counter throughout. These observations confirm that the tables expose
+spatial concurrency rather than reproducing a network-wide mutex.
 
 Verilator reports no lint errors. It reports unused-signal warnings, primarily
 for internal wires around simulation assertions. Table~\ref{tab:synthesis}
@@ -353,29 +338,28 @@ pre-place-and-route counts, not frequency or final utilization results.
     Static router & 400 & 270 & 3 & 0 \\
     Queued crossbar & 1644 & 893 & 574 & 0 \\
     Memory NoC & 7795 & 1174 & 444 & 8 \\
-    4$\times$4 memory mesh & 13638 & 2891 & 1832 & 8 \\
+    4$\times$4 memory mesh & 20553 & 5364 & 3610 & 8 \\
     \hline
   \end{tabular}
 \end{table}
+
+The scheduled mesh is larger than the earlier single-packet baseline because
+each router now has five packet input registers and a table-controlled
+multi-input/multi-output crossbar. Technology mapping completes at 5,364
+LUT4s and 3,610 flip-flops, but only device-specific place-and-route can
+establish fit and frequency.
 
 These results demonstrate that the experimental infrastructure can distinguish
 a correct fixed schedule from a plausible faulty implementation. They are not
 yet evidence that LLM-generated hardware is generally time-predictable; that
 claim requires repeated isolated generations and the full component suite.
 
-Synthesis also exposed a portability issue not found by simulation or
-Verilator: the first router version emitted a SystemVerilog aggregate assignment
-that the installed Yosys frontend rejected. Replacing a constant lookup with
-equivalent modular selection arithmetic preserved all tests and enabled
-synthesis. This repair illustrates why compilation, simulation, lint, and
-synthesis should remain separate evaluation outcomes.
-
-The memory NoC exposed a second synthesis-specific issue. Resettable register
-arrays passed simulation and synthesis but consumed 3,840 LUTs and 2,488
-flip-flops. Replacing them with synchronous memories reduced the mapped logic
-to 1,174 LUTs and 444 flip-flops while inferring eight RAM blocks. CIRCT's
-Yosys-compatible lowering was also required to avoid unsupported packed local
-arrays. Neither improvement changes the transaction or timing contract.
+Synthesis found issues missed by simulation: Yosys rejected one aggregate
+router assignment, and resettable memory arrays mapped to 3,840 LUTs and 2,488
+flip-flops. Equivalent scalar selection enabled synthesis; synchronous memories
+then reduced the NoC to 1,174 LUTs and 444 flip-flops with eight RAM blocks.
+CIRCT's Yosys-compatible lowering avoided packed local arrays. These repairs
+preserved the contracts and motivate separate lint and synthesis outcomes.
 
 \subsection{Application Simulation}
 The dot-product simulation issues 34 memory transactions: 12 product writes,
@@ -383,7 +367,7 @@ The dot-product simulation issues 34 memory transactions: 12 product writes,
 write, and one independent readback. The partial sums are 88, 94, 94, and 88;
 their total is the expected 364. The six simulation phases---scatter, local
 gather, partial publication, reduction, result publication, and readback---take
-199, 576, 192, 776, 184, and 184 cycles, respectively, for 2,111 cycles total.
+29, 56, 23, 70, 10, and 31 cycles, respectively, for 219 cycles total.
 The test drives the same ready/valid interfaces used by randomized verification
 and checks every response before advancing the dependent computation. The
 cycle count is an execution measurement for this mapping and initial schedule,
@@ -408,7 +392,7 @@ This paper proposes cycle-level time predictability as an evaluation dimension
 for AI-generated hardware. Seven Chisel components pass directed, randomized,
 and mutation-oriented simulation, lint without errors, and complete generic and
 iCE40-targeted synthesis. The 4$\times$4 memory mesh additionally executes a
-12-processor dot product and satisfies its 206-cycle transaction bound in the
+12-processor dot product and satisfies its 30-cycle transaction bound in the
 tested traces. The next steps are execution of the controlled repeated-generation
 protocol, byte-enabled and tagged transactions, less conservative static
 schedules, and place-and-route sweeps with measured frequency.
@@ -421,6 +405,7 @@ integration, and \LaTeX{} source, based on prompts and research direction
 supplied by the human authors. No portion of the research code or manuscript
 was written without generative-AI assistance.
 
+\balance
 \bibliographystyle{IEEEtran}
 \bibliography{msbib,ai-rtl}
 

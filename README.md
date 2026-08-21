@@ -8,9 +8,10 @@ The implementation uses Chisel. The benchmark currently progresses through a
 non-work-conserving TDMA arbiter, bounded FIFO, scheduled source network
 interface, static-permutation router, destination-aware queued crossbar,
 single-hop memory NoC, and a registered 4x4 XY mesh. The mesh connects 12
-processor initiators to four synchronous corner memories under a fixed global
-TDMA injection schedule. Each component has an explicit functional and timing
-contract in [spec](spec/).
+processor initiators to four synchronous corner memories. Offline-generated
+TDM tables control every router output, permitting spatial concurrency while
+avoiding run-time arbitration. Each component has an explicit functional and
+timing contract in [spec](spec/).
 
 ## Requirements
 
@@ -76,13 +77,15 @@ The remaining emitters are `predictable.EmitScheduledNetworkInterface`,
 - A traffic-independent response bound of one schedule frame plus two cycles
 - One deliberately traffic-dependent schedule mutant per scheduled component
 - Maximum-distance read/write transactions through the registered 4x4 XY mesh
+- Conflict checks for all 48 statically reserved request/response circuits
 - 5,200 cycles of randomized mesh traffic checked against a memory oracle
-- Stalled-response stability and a 206-cycle accepted-request bound
+- Up to 11 simultaneous packets and nine active links in the randomized trace
+- Stalled-response stability and a 30-cycle accepted-request bound
 - A traffic-dependent mesh-schedule mutant detected by the checker
 - A 12-processor distributed dot product using all four memories; result 364
-  after 2,111 simulated cycles
+  after 219 simulated cycles
 
-The complete suite currently contains 32 tests. Randomized checks sweep edge,
+The complete suite currently contains 34 tests. Randomized checks sweep edge,
 non-power-of-two, and larger parameter combinations rather than exercising only
 one instance per generator. Verilator lint, generic Yosys synthesis, and iCE40
 technology mapping cover all default configurations. Generated RTL and reports
