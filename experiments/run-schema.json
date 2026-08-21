@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/prompt-to-predictable-rtl/run-schema.json",
+  "title": "Controlled generation run",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "protocol_version",
+    "run_id",
+    "task_id",
+    "model",
+    "reasoning_setting",
+    "started_at",
+    "prompt_sha256",
+    "repair_turns",
+    "first_pass_status",
+    "final_status",
+    "failure_stage",
+    "tool_versions",
+    "validation"
+  ],
+  "properties": {
+    "protocol_version": {"type": "integer", "minimum": 1},
+    "run_id": {"type": "string", "minLength": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "model": {"type": "string", "minLength": 1},
+    "reasoning_setting": {"type": "string", "minLength": 1},
+    "started_at": {"type": "string", "format": "date-time"},
+    "prompt_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "repair_turns": {"type": "integer", "minimum": 0, "maximum": 2},
+    "first_pass_status": {"enum": ["pass", "fail", "infrastructure-error"]},
+    "final_status": {"enum": ["pass", "fail", "infrastructure-error"]},
+    "failure_stage": {
+      "enum": [
+        "none",
+        "elaboration",
+        "directed-test",
+        "randomized-test",
+        "mutation-sensitivity",
+        "lint",
+        "generic-synthesis",
+        "ice40-mapping",
+        "infrastructure"
+      ]
+    },
+    "tool_versions": {
+      "type": "object",
+      "additionalProperties": {"type": "string"}
+    },
+    "validation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "directed_tests_passed",
+        "directed_tests_total",
+        "randomized_cycles",
+        "mutants_detected",
+        "mutants_total",
+        "lint_errors",
+        "lint_warnings"
+      ],
+      "properties": {
+        "directed_tests_passed": {"type": "integer", "minimum": 0},
+        "directed_tests_total": {"type": "integer", "minimum": 0},
+        "randomized_cycles": {"type": "integer", "minimum": 0},
+        "mutants_detected": {"type": "integer", "minimum": 0},
+        "mutants_total": {"type": "integer", "minimum": 0},
+        "lint_errors": {"type": "integer", "minimum": 0},
+        "lint_warnings": {"type": "integer", "minimum": 0},
+        "generic_cells": {"type": "integer", "minimum": 0},
+        "ice40_lut4": {"type": "integer", "minimum": 0},
+        "ice40_flip_flops": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

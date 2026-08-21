@@ -75,3 +75,10 @@ RTL and reports are ignored by Git and must not be committed.
 
 The tests provide empirical evidence for the configurations and traces that
 are executed. They do not constitute formal verification.
+
+## Controlled repeated generations
+
+The current implementation is a pilot artifact, not a model success-rate
+measurement. The preregisterable protocol, fixed task manifest, run-record
+schema, and isolated prompt templates are in [experiments](experiments/).
+Measured run outputs belong under `experiments/runs/` and are ignored by Git.

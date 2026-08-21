@@ -1,0 +1,93 @@
+# Controlled repeated-generation protocol
+
+This protocol turns the current hand-built pilot into a repeatable evaluation
+of AI-generated time-predictable Chisel. It is intended to be fixed before the
+first measured run. Changes after data collection starts require a new protocol
+version and must not be applied retroactively.
+
+## Research question
+
+Can an AI coding agent generate Chisel components that satisfy both functional
+behavior and an explicit traffic-independent cycle contract, and how often does
+it succeed without repair?
+
+## Experimental unit
+
+One unit is a fresh model context generating one implementation for one task.
+The primary pilot uses 20 independent units per task. A unit is not restarted
+after a failure; failed elaboration, test, lint, or synthesis outcomes remain in
+the denominator.
+
+The task set is frozen in `task-manifest.yaml`. Public implementations, existing
+solutions in `src/`, generated tests, and previous run transcripts are excluded
+from the model context. The model receives only:
+
+1. the selected timing contract;
+2. the required Chisel module signature and build versions;
+3. the implementation prompt template; and
+4. tool diagnostics permitted by the repair policy.
+
+## Separation of roles
+
+Implementation, checker, and mutant generation use separate fresh contexts.
+The checker context receives the contract and public module signature but not
+the implementation source. The implementation context never receives checker
+source or a golden design. Mutants are generated from the contract and named
+fault class, then inspected to ensure that each mutant compiles and actually
+violates the stated contract.
+
+This separation reduces correlated errors but does not make the checker
+independent of model training data or establish formal correctness.
+
+## Repair policy
+
+- Record first-pass compilation and test outcomes before any repair.
+- Permit at most two repair turns for an implementation.
+- A repair turn may include compiler, failing-test, lint, or synthesis output,
+  but not reference implementation code or expected internal state.
+- Stop immediately on success, after the second unsuccessful repair, or when a
+  tool exceeds the per-run time limit.
+- Preserve every attempted source version and diagnostic transcript outside
+  Git under `experiments/runs/`.
+
+## Fixed validation order
+
+1. Chisel elaboration.
+2. Directed cycle checks.
+3. Seeded randomized differential checks over every manifest configuration.
+4. Mutation-checker sensitivity.
+5. Verilator lint.
+6. Generic Yosys synthesis.
+7. iCE40 technology mapping.
+
+Later stages do not erase earlier failures. For example, a design repaired after
+a compile failure is a final success but not a first-pass success.
+
+## Primary outcomes
+
+- First-pass success rate with a 95% Wilson interval.
+- Final success rate within two repair turns with a 95% Wilson interval.
+- Median and range of repair turns among final successes.
+- Failure stage distribution.
+- Randomized cycles completed and mutants detected.
+- Verilator errors and warnings.
+- Generic cells, iCE40 LUT4s, and iCE40 flip-flops for successful runs.
+
+Cycle-level functional/timing success is the primary endpoint. Synthesis counts
+are descriptive because the tasks are not optimized for area and no
+place-and-route frequency is yet measured.
+
+## Reproducibility and exclusions
+
+- Record model identifier, reasoning setting, access time, tool versions,
+  complete prompts, responses, source attempts, diagnostics, and random seeds.
+- Hash the initial prompt and every source attempt with SHA-256.
+- Do not discard outliers or failed runs.
+- Mark infrastructure failures separately and rerun them with the same prompt;
+  preserve both records.
+- Never commit run outputs, emitted RTL, PDFs, logs, or synthesis reports. Only
+  the protocol, schemas, source templates, and manually reviewed aggregate data
+  definitions belong in Git.
+
+The `run-schema.json` file defines the machine-readable record required for
+each unit. Aggregate analysis must consume those records without editing them.

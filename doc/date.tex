@@ -115,6 +115,14 @@ will not be included in the model context during controlled runs. This is
 important because open-source time-predictable designs may have appeared in
 model training data.
 
+A preregisterable repeated-generation protocol accompanies the artifact. It
+specifies 20 fresh implementation contexts per task, at most two repair turns,
+fixed configurations and seeds, and separate contexts for implementation,
+checker, and mutant generation. First-pass and final success rates will be
+reported with Wilson intervals; all failures remain in the denominator. The
+protocol and machine-readable run schema are complete, but the repeated runs
+have not yet been executed and are not results of this pilot.
+
 \subsection{Component Progression}
 The benchmark progresses from an arbiter and bounded FIFO to a network
 interface, router, and queued crossbar. Complexity is increased only after the
@@ -242,9 +250,9 @@ case study rather than a model evaluation.
 This paper proposes cycle-level time predictability as an evaluation dimension
 for AI-generated hardware. Five Chisel components pass directed, randomized,
 and mutation-oriented simulation, lint without errors, and complete generic and
-iCE40-targeted synthesis. The next steps are controlled repeated generations,
-place-and-route sweeps, and a multi-hop static NoC with measured end-to-end
-latency and jitter.
+iCE40-targeted synthesis. The next steps are execution of the controlled
+repeated-generation protocol, place-and-route sweeps, and a multi-hop static
+NoC with measured end-to-end latency and jitter.
 
 \section*{Acknowledgment}
 OpenAI Codex (model \texttt{gpt-5.6-sol}, medium reasoning setting; accessed

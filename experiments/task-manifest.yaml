@@ -1,0 +1,56 @@
+protocol_version: 1
+independent_runs_per_task: 20
+maximum_repair_turns: 2
+
+toolchain:
+  chisel: 7.7.0
+  scala: 2.13.18
+  verilator: 5.050
+  yosys: 0.67
+
+tasks:
+  - id: tdma-arbiter
+    contract: spec/tdma-arbiter.md
+    randomized_cycles: 1000
+    configurations:
+      - {clients: 2, slot_length: 1}
+      - {clients: 3, slot_length: 2}
+      - {clients: 5, slot_length: 4}
+    mutant: skipped-client
+
+  - id: bounded-fifo
+    contract: spec/predictable-fifo.md
+    randomized_cycles: 2000
+    configurations:
+      - {depth: 2, data_width: 16}
+      - {depth: 3, data_width: 16}
+      - {depth: 5, data_width: 16}
+      - {depth: 8, data_width: 16}
+    mutant: early-write-pointer-wrap
+
+  - id: scheduled-network-interface
+    contract: spec/scheduled-network-interface.md
+    randomized_cycles: 2500
+    configurations:
+      - {depth: 2, data_width: 16, period: 1, slot_offset: 0}
+      - {depth: 3, data_width: 16, period: 4, slot_offset: 0}
+      - {depth: 5, data_width: 16, period: 7, slot_offset: 3}
+    mutant: traffic-dependent-schedule
+
+  - id: static-permutation-router
+    contract: spec/static-permutation-router.md
+    randomized_cycles: 2000
+    configurations:
+      - {ports: 2, data_width: 16, slot_length: 1}
+      - {ports: 3, data_width: 16, slot_length: 2}
+      - {ports: 5, data_width: 16, slot_length: 3}
+    mutant: traffic-dependent-phase
+
+  - id: static-queued-crossbar
+    contract: spec/static-queued-crossbar.md
+    randomized_cycles: 1500
+    configurations:
+      - {ports: 2, depth: 2, data_width: 16, slot_length: 1}
+      - {ports: 3, depth: 3, data_width: 16, slot_length: 1}
+      - {ports: 4, depth: 4, data_width: 16, slot_length: 2}
+    mutant: queue-dependent-phase
