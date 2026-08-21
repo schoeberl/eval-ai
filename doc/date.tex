@@ -52,11 +52,11 @@ time predictability, network-on-chip
 Large language models (LLMs) are increasingly capable of producing hardware
 description language code. Benchmarks such as VerilogEval evaluate generated
 designs by compiling and comparing simulation results with golden solutions
-\cite{liu:verilogeval:2023}. More recent work extends evaluation to realistic
-intellectual-property blocks and stronger verification environments
-\cite{jin:realbench:2025}. These approaches answer whether generated hardware
-is functionally correct, but they do not directly address whether its timing is
-simple enough to analyze and repeatable enough for hard real-time systems.
+\cite{liu:verilogeval:2023}. Other published benchmarks add syntax,
+functionality, and design-quality goals \cite{lu:rtllm:2024}. These approaches
+answer whether generated hardware is functionally correct, but they do not
+directly address whether its timing is simple enough to analyze and repeatable
+enough for hard real-time systems.
 
 Time-predictable architectures deliberately avoid or regulate dynamic resource
 sharing. T-CREST demonstrated this approach across processor, memory, and
@@ -77,21 +77,18 @@ conclusions are limited to the tested parameters, traces, and tool versions.
 \subsection{Language Models for RTL Generation}
 VerilogEval established a simulator-backed benchmark of 156 short Verilog
 problems \cite{liu:verilogeval:2023}. RTLLM added progressively stricter syntax,
-functionality, and design-quality goals \cite{lu:rtllm:2024}, while RealBench
-targets larger, real-world intellectual-property blocks and stronger
-verification environments \cite{jin:realbench:2025}. These benchmarks make
-functional progress measurable, but their scores do not distinguish a design
-whose output values are correct from one whose arbitration or service times
-depend unpredictably on competing traffic.
+functionality, and design-quality goals \cite{lu:rtllm:2024}. These benchmarks
+make functional progress measurable, but their scores do not distinguish a
+design whose output values are correct from one whose arbitration or service
+times depend unpredictably on competing traffic.
 
 Several systems improve RTL generation itself. Chip-Chat demonstrated an
 interactive, end-to-end case study culminating in the tapeout of an
 LLM-written processor \cite{blocklove:chipchat:2023}. RTLCoder showed that a
 compact, domain-adapted open model can be competitive on RTL benchmarks
-\cite{liu:rtlcoder:2025}. AutoChip feeds compiler and simulation diagnostics
-back to the model, RTLFixer combines tool feedback with retrieval and agentic
-repair, and MAGE separates generation, testbench construction, and debugging
-among agents \cite{thakur:autochip:2024,tsai:rtlfixer:2024,zhao:mage:2025}.
+\cite{liu:rtlcoder:2025}. RTLFixer combines compiler feedback with retrieval
+and agentic repair, while MAGE separates generation, testbench construction,
+and debugging among agents \cite{tsai:rtlfixer:2024,zhao:mage:2025}.
 These feedback loops motivate our repair protocol, but a testbench supplied to
 the generator can also become part of the synthesis strategy. We therefore
 record first-pass and repaired outcomes separately and isolate implementation,
@@ -100,10 +97,9 @@ reference-model, and mutant generation contexts.
 Most of this literature targets Verilog. Chisel instead embeds parameterized
 hardware construction in Scala \cite{chisel:dac2012}, giving an agent both Scala
 execution and generated-circuit semantics to satisfy. ReChisel applies
-iterative compilation and simulation feedback to Chisel generation, and
-ChiseLLM adapts reasoning models and training data to the language
-\cite{niu:rechisel:2025,wang:chisellm:2025}. Our work does not claim another
-general Chisel-generation method. It adds a domain-specific evaluation axis:
+iterative compilation and simulation feedback to Chisel generation
+\cite{niu:rechisel:2025}. Our work does not claim another general
+Chisel-generation method. It adds a domain-specific evaluation axis:
 whether independently checked, externally visible events follow an explicit
 cycle schedule over parameterized designs.
 
@@ -111,7 +107,7 @@ cycle schedule over parameterized designs.
 Simulation-based pass rates are meaningful only to the extent that the
 testbench captures the specification. AssertLLM explores the complementary use
 of LLMs to translate complete specifications into hardware assertions
-\cite{fang:assertllm:2026}. In this pilot we avoid claiming proof and instead
+\cite{yan:assertllm:2025}. In this pilot we avoid claiming proof and instead
 combine manually reviewable cycle contracts, independent executable models,
 seeded random traces, and deliberately faulty mutants. Mutation detection does
 not establish correctness, but it tests whether the checker rejects plausible
