@@ -223,6 +223,11 @@ design were produced in the same agent session.
 The reported versions, seeds, topology, frame lengths, launch-phase
 certificate, and application mapping are fixed in the repository. Commands for
 testing, linting, generic synthesis, and iCE40 technology mapping are scripted.
+The anonymized review artifact, including the Chisel generators, executable
+tests, synthesis scripts, specifications, and schedule certificate, is
+available at \url{https://anonymous.4open.science/r/artifact-7BB9/}.
+The final version of the paper will replace the anonymized review link with a
+link to the original public GitHub repository.
 This supports repetition of the reported experiment, but it is not a controlled
 study of model reliability: prompts evolved with the artifact, and no fresh
 context was used to measure independent success probability.
@@ -280,7 +285,8 @@ the maximum processor-to-memory Manhattan distance five hops.
   \end{tikzpicture}
   \caption{Implemented 4$\times$4 mesh demonstrator. Each box is a router tile;
   $P_i$ denotes a processor endpoint and the bold $M_i$ boxes denote memory
-  endpoints. Every line represents a pair of unidirectional links.}
+  endpoints. Every line represents a bidirectional link between adjacent
+  routers.}
   \label{fig:mesh-setup}
 \end{figure}
 
