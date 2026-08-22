@@ -12,7 +12,7 @@ import chisel3.util.{MuxLookup, PopCount, RegEnable, log2Ceil}
 class TimePredictableMesh4x4(
     val wordsPerMemory: Int,
     val dataWidth: Int,
-    val frameLength: Int = 16
+    val frameLength: Int = StaticMeshSchedule.MinimumFrameLength
 ) extends Module {
   val processorCount = StaticMeshSchedule.ProcessorTiles.size
   val memoryCount = StaticMeshSchedule.MemoryTiles.size

@@ -10,156 +10,143 @@
 \usepackage{balance}
 \usepackage[hidelinks]{hyperref}
 
+% DATE uses double-blind review. Set \blindfalse for the camera-ready version.
+\newif\ifblind
+\blindtrue
+
 \title{Prompt-to-Predictable RTL: Evaluating AI-Generated
 Time-Predictable Hardware in Chisel}
 
-\author{
-  \IEEEauthorblockN{Author Name}
-  \IEEEauthorblockA{
-    \textit{Department or Organization} \\
-    \textit{Institution Name} \\
-    City, Country \\
-    author@example.com
+\ifblind
+  \author{}
+\else
+  \author{
+    \IEEEauthorblockN{Author Name}
+    \IEEEauthorblockA{
+      \textit{Department or Organization} \\
+      \textit{Institution Name} \\
+      City, Country \\
+      author@example.com
+    }
   }
-}
+\fi
 
 \begin{document}
 
 \maketitle
 
 \begin{abstract}
-Large language models can generate register-transfer-level designs, but
-existing evaluations primarily measure syntactic and functional correctness.
-For real-time systems, correctness also includes predictable cycle-level
-behavior. This paper investigates whether an AI coding agent can generate
-synthesizable Chisel hardware from explicit functional and timing contracts.
-The proposed evaluation combines independent cycle-level reference models,
-deterministic and randomized simulation, deliberate fault injection, and
-synthesis. The evaluated artifact progresses from an arbiter and bounded FIFO
-through a scheduled network interface, static router, queued crossbar, and two read/write memory
-NoCs, culminating in a registered 4$\times$4 mesh with 12 processors and four
-memories. The seven generated designs pass 34 simulator-backed tests, including
-15,400 randomized cycles, and the checkers detect seven deliberately faulty
-variants. Per-output TDM tables permit 11 packets and nine links to be active
-concurrently in the mesh trace. A distributed dot product uses all processors
-and memories and returns the expected result after 219 cycles. Verilator accepts every
-emitted SystemVerilog design, and generic plus iCE40-targeted Yosys synthesis
-succeeds. These initial results establish a reproducible foundation for evaluating
-time-predictable interconnect components without claiming formal verification.
+This paper investigates whether a large-language-model coding agent can turn
+natural-language functional and cycle-level contracts into synthesizable,
+time-predictable hardware. The agent generated a progression of Chisel
+components, their executable checks, synthesis flow, and a complete read/write
+memory network-on-chip connecting 12 processors and four memories on a
+registered 4$\times$4 mesh. To make the experiment technically substantive,
+the final artifact includes an exact elaboration-time scheduler for complete
+round-trip circuits. For maximum per-frame resource load $C$, any cyclic
+schedule requires $F\geq C$. Each memory request-capture resource is used by
+all 12 processor circuits, so $C=12$; the generated scheduler places all 48
+circuits at $F=12$, attaining the bound. With maximum distance $D=5$, an
+accepted transaction has the traffic-independent response-valid bound
+$F+2D+4=26$ cycles. All 35 tests pass, including randomized traffic and
+deliberately faulty variants, and Verilator plus generic and iCE40 synthesis
+accept the generated RTL. Frames of 12, 14, and 16 cycles execute a mapped
+dot product in 227, 199, and 207 cycles, showing that minimum worst-case latency
+does not imply minimum application time. This single longitudinal experiment
+demonstrates feasibility, not an LLM success rate or general correctness.
 \end{abstract}
 
 \begin{IEEEkeywords}
-large language models, hardware generation, Chisel, real-time systems,
-time predictability, network-on-chip
+real-time systems, time predictability, network-on-chip, static scheduling,
+time-division multiplexing, Chisel
 \end{IEEEkeywords}
 
 \section{Introduction}
-Large language models (LLMs) are increasingly capable of producing hardware
-description language code. Benchmarks such as VerilogEval evaluate generated
-designs by compiling and comparing simulation results with golden solutions
-\cite{liu:verilogeval:2023}. Other published benchmarks add syntax,
-functionality, and design-quality goals \cite{lu:rtllm:2024}. These approaches
-answer whether generated hardware is functionally correct, but they do not
-directly address whether its timing is simple enough to analyze and repeatable
-enough for hard real-time systems.
+Large language models can generate register-transfer-level designs, but
+compilation and functional tests alone do not establish that the resulting
+hardware meets a timing contract. This matters for real-time hardware, where a
+design may compute the right values yet expose traffic-dependent service
+times. We ask whether an AI coding agent, working from natural-language
+functional and cycle-level requirements plus tool feedback, can generate a
+nontrivial, synthesizable, time-predictable Chisel system.
 
-Time-predictable architectures deliberately avoid or regulate dynamic resource
-sharing. T-CREST demonstrated this approach across processor, memory, and
-network components \cite{t-crest:2015}. S4NoC uses a static time-division
-multiplexing schedule to eliminate contention between flows
-\cite{t-crest:s4noc}. Such designs provide a useful challenge for AI-generated
-hardware because a module may compute the correct values while still violating
-its intended service schedule.
+The target is deliberately demanding. Shared-memory latency in a multicore
+depends on the request path, memory access, return path, and interference at
+each stage. Static time-division multiplexing (TDM) removes run-time
+arbitration, but a memory transaction is not merely a one-way message: its
+response must enter the reverse path consistently with memory latency, and
+cyclic reservations must remain conflict-free across frames.
 
-This work studies specification-to-Chisel generation for time-predictable
-components. Its contributions are an explicit cycle-level contract format, an
-empirical validation method that distinguishes functional from temporal bugs,
-and an open Chisel artifact containing seven progressively integrated
-interconnect components. The study makes no formal-verification claim;
-conclusions are limited to the tested parameters, traces, and tool versions.
+We address this problem with a distributed round-trip schedule. For every
+processor--memory pair, an offline scheduler reserves request injection, one
+registered transfer per hop, memory delivery, synchronous access, return
+injection, the reverse path, and processor delivery. Each router stores only
+local input-selection tables. Multiple disjoint transfers proceed in the same
+cycle, but neither packet validity nor backpressure changes the schedule.
+
+Chisel already raises hardware design above fixed RTL by embedding hardware
+construction in Scala, allowing designers to write parameterized hardware
+generators rather than individual circuit instances \cite{chisel:dac2012}.
+This experiment moves to the next level of generation: instead of asking an
+LLM merely to emit hardware description language, we ask it to generate,
+debug, and validate the Scala programs that themselves generate the hardware.
+The evaluated result therefore includes both AI-generated generator code and
+the family of RTL circuits produced by elaborating that code.
+
+The contributions are threefold. First, we report an end-to-end
+prompt-to-hardware experiment with explicit contracts, progressive integration,
+independent executable models, seeded randomized traffic, fault injection,
+lint, and synthesis. Second, the generated artifact is itself a substantive
+design: a read/write memory NoC with a resource-congestion lower bound and an
+exact scheduler that attains it for all 48 circuits of a 4$\times$4 mesh.
+Third, we compare 12-, 14-, and 16-cycle schedules in response bound, trace
+throughput, application time, and synthesized structure. The work makes no
+formal-correctness or population-level LLM claim; conclusions are limited to
+this artifact, the tested parameters and traces, and the stated tool versions.
 
 \section{Related Work}
-\subsection{Language Models for RTL Generation}
-VerilogEval established a simulator-backed benchmark of 156 short Verilog
-problems \cite{liu:verilogeval:2023}. RTLLM added progressively stricter syntax,
-functionality, and design-quality goals \cite{lu:rtllm:2024}. These benchmarks
-make functional progress measurable, but their scores do not distinguish a
-design whose output values are correct from one whose arbitration or service
-times depend unpredictably on competing traffic.
+VerilogEval and RTLLM established simulator-backed benchmarks for LLM RTL
+generation \cite{liu:verilogeval:2023,lu:rtllm:2024}. Chip-Chat demonstrated
+an interactive end-to-end hardware case study, while ReChisel applies iterative
+compiler and simulator feedback specifically to Chisel
+\cite{blocklove:chipchat:2023,niu:rechisel:2025}. These works principally
+measure syntactic and functional outcomes. Our experiment adds a domain-specific
+axis: whether externally visible service opportunities and derived latency
+bounds remain independent of traffic, while also requiring the generated
+artifact to make a nontrivial scheduling contribution.
 
-Several systems improve RTL generation itself. Chip-Chat demonstrated an
-interactive, end-to-end case study culminating in the tapeout of an
-LLM-written processor \cite{blocklove:chipchat:2023}. RTLCoder showed that a
-compact, domain-adapted open model can be competitive on RTL benchmarks
-\cite{liu:rtlcoder:2025}. RTLFixer combines compiler feedback with retrieval
-and agentic repair, while MAGE separates generation, testbench construction,
-and debugging among agents \cite{tsai:rtlfixer:2024,zhao:mage:2025}.
-These feedback loops motivate our repair protocol, but a testbench supplied to
-the generator can also become part of the synthesis strategy. We therefore
-record first-pass and repaired outcomes separately and isolate implementation,
-reference-model, and fault-injection contexts.
+S4NoC demonstrated a small statically scheduled NoC in which unused slots stay
+idle, eliminating traffic-dependent arbitration \cite{t-crest:s4noc}.
+Argo uses statically scheduled TDM virtual circuits to provide bounded latency
+and bandwidth with distributed router schedules
+\cite{t-crest:argo:tvlsi2015}; a later Chisel implementation added
+constrained-random verification and FPGA results
+\cite{hesse:argo-chisel:2023}. The AEthereal and dAElite NoCs provide
+composable or guaranteed services through connection-oriented TDM
+\cite{aether:dac2010,daelite:tc2012}. These designs motivate local schedule
+tables, but their principal abstraction is a communication channel rather than
+a complete memory operation with a synchronously timed return.
 
-Most of this literature targets Verilog. Chisel instead embeds parameterized
-hardware construction in Scala \cite{chisel:dac2012}, giving an agent both Scala
-execution and generated-circuit semantics to satisfy. ReChisel applies
-iterative compilation and simulation feedback to Chisel generation
-\cite{niu:rechisel:2025}. Our work does not claim another general
-Chisel-generation method. It adds a domain-specific evaluation axis:
-whether independently checked, externally visible events follow an explicit
-cycle schedule over parameterized designs.
+The T-CREST memory NoC couples processor requests to a shared memory path with
+time-predictable service \cite{t-crest:memnoc}, and later work distributes
+shared memory across a multicore system \cite{t-crest:tpdistmem:2018}. Our work
+differs in reserving the complete request and response path for every
+processor--memory pair in a bidirectional mesh and in attaining the resource
+congestion bound for the complete round-trip trace. Chisel provides parameterized
+construction and elaboration-time generation of the resulting router tables
+\cite{chisel:dac2012}.
 
-\subsection{Verification of Generated Hardware}
-Simulation-based pass rates are meaningful only to the extent that the
-testbench captures the specification. AssertLLM explores the complementary use
-of LLMs to translate complete specifications into hardware assertions
-\cite{yan:assertllm:2025}. Here we avoid claiming proof and instead
-combine manually reviewable cycle contracts, independent executable models,
-seeded random traces, and deliberately faulty variants. Detecting these
-injected faults does not establish correctness, but it tests whether the
-checker rejects plausible temporal faults rather than merely accepting the
-generated implementation.
-
-\subsection{Time-Predictable Interconnect}
-Time-predictable NoCs replace dynamic arbitration with static schedules. S4NoC
-shows that a minimal statically scheduled network can serve real-time
-multicores \cite{s4noc:nocarc2019}. Argo similarly uses statically scheduled
-TDM virtual circuits to provide guaranteed bandwidth and bounded latency while
-avoiding dynamic arbitration in the network \cite{t-crest:argo:tvlsi2015}. A
-later Chisel translation of Argo added constrained-random unit tests and FPGA
-implementation results \cite{hesse:argo-chisel:2023}. Those systems establish
-the architectural design discipline that our contracts exercise. The present
-artifact is a generation benchmark, not a competing NoC: its contribution is
-to test whether an AI-generated implementation preserves fixed service
-opportunities and derived latency bounds under changing traffic.
-
-\section{Methodology}
-Each experiment starts from a natural-language contract that separates
-functional behavior from timing behavior. The contract defines parameters,
-ports, reset state, per-cycle state transitions, and externally observable
-service guarantees. The AI agent generates Chisel from this contract. Tests
-compare the design cycle by cycle with a compact Scala reference model rather
-than reusing the implementation logic.
-
-Validation has five layers. First, directed traces cover reset, wraparound,
-idle inputs, and continuously asserted requests. Second, seeded randomized
-traces exercise combinations of requests reproducibly. Third, deliberately
-faulty variants evaluate whether the checker detects plausible scheduling bugs.
-Fourth, Chisel elaboration and Verilator linting check the generated
-SystemVerilog. Fifth, generic and iCE40-targeted Yosys synthesis test whether
-each design survives logic lowering and technology mapping. Later experiments
-will add coverage measurements, broader parameter sweeps, and FPGA
-place-and-route results.
-
-Controlled runs isolate design, checker, and fault-variant generation and withhold
-public implementations. An accompanying protocol specifies 20 fresh contexts
-per task, two repairs, fixed seeds, and Wilson intervals; these repeated runs
-are not results of the present evaluation.
-
-\subsection{Component Progression}
-The benchmark progresses from an arbiter and FIFO through scheduled network
-components to single- and multi-hop memory NoCs. Each stage must meet its
-contract before integration. Metrics include compilation, tests, repairs,
-injected-fault detection, latency, jitter, area, and frequency.
+\section{Experimental Artifact and Schedule Construction}
+The human author supplied the research direction and prompted functional and
+cycle-level contracts; the AI agent generated all research code and manuscript
+text. Iteration used compiler diagnostics, failing simulations, lint, and
+synthesis results. Validation uses independent software queues and memory
+oracles, directed boundary cases, fixed-seed randomized traffic, deliberately
+faulty schedulers, RTL linting, and generic plus iCE40-targeted synthesis. This
+is one evolving agent session rather than controlled independent generations.
+It therefore demonstrates a feasible outcome and exposes a reproducible
+artifact, but cannot estimate the probability that the model would succeed on
+a fresh run.
 
 \subsection{\texorpdfstring{4$\times$4}{4x4} Demonstrator}
 Figure~\ref{fig:mesh-setup} shows the implemented system.
@@ -216,29 +203,13 @@ the maximum processor-to-memory Manhattan distance five hops.
   \label{fig:mesh-setup}
 \end{figure}
 
-\subsection{Fixed-Schedule TDMA Arbiter}
-The first component gives client $i$ one $L$-cycle slot per $NL$-cycle frame.
-An unused slot remains idle rather than being lent, so request traffic cannot
-alter another client's schedule.
-
-\subsection{Bounded FIFO}
-The depth-$D$ FIFO excludes combinational bypass and full-state replacement.
-An enqueue into an empty queue appears next cycle; a full queue rejects an
-enqueue even with a simultaneous dequeue. An independent software queue and a
-non-power-of-two depth expose ordering and pointer-wrap errors.
-
-\subsection{Scheduled Network Path}
-The next components emit buffered words in fixed source slots and cycle a
-$P$-port router through $P$ permutations. Adding $P$ input FIFOs yields one
-service opportunity per head flit per frame; later flits cannot pass, exposing
-deliberate head-of-line blocking. The interface and crossbar bounds are $D$
-periods and $D$ frames.
-
-\subsection{Memory Transaction NoC}
-The sixth component connects $N$ initiators to $N$ synchronous banks using a
-static request permutation and its delayed inverse. It supports full-word reads,
-writes, acknowledgments, and one outstanding transaction per initiator. The
-response bound is $NL+2$ cycles; stalled consumers cannot affect other slots.
+\subsection{Supporting Components}
+The mesh is assembled from independently tested building blocks: a
+non-work-conserving TDMA arbiter, bounded FIFO, scheduled network interface,
+static permutation router, queued crossbar, and single-hop memory NoC. These
+components establish the cycle semantics used by the integrated design,
+including idle-slot preservation, registered buffering, full-word reads and
+writes, acknowledgments, and response stability under backpressure.
 
 \subsection{Registered Multi-Hop Memory Mesh}
 The final component instantiates one registered static router per tile in
@@ -250,22 +221,78 @@ pending-request register, permits one outstanding transaction, and holds a
 returned response until it is consumed.
 
 The elaboration-time scheduler assigns each of the 48 processor--memory pairs
-one launch phase in a 16-cycle frame and reserves its complete request and
+one launch phase in an $F$-cycle frame and reserves its complete request and
 return circuit. Every router output stores a table selecting one input or idle
-in each phase. The scheduler rejects output conflicts, duplicated inputs, and
-endpoint-injection conflicts. Thus, distinct input/output pairs and disjoint
-links can operate concurrently, but validity and destinations never influence
-the selections. An absent packet leaves its reservations idle.
+in each phase. Candidate placement claims router outputs, selected router
+inputs, processor-local capture, and memory-local capture. The deterministic
+solver precomputes every launch-phase candidate, selects the unplaced flow with
+the fewest conflict-free candidates, tries its least-constraining candidate,
+and backtracks when a later flow has no legal phase. Thus, distinct
+input/output pairs and disjoint links can
+operate concurrently, but validity and destinations never influence the
+selections. An absent packet leaves its reservations idle.
 
-Reservations advance by one registered hop per cycle. For Manhattan distance
-$d$, the request path, synchronous memory access, return injection, response
-path, and endpoint capture take $2d+4$ cycles. The five-hop maximum therefore
-requires 14 cycles from injection to response-valid. A request that has just
-missed its launch phase waits at most one 16-cycle frame, giving
+More precisely, flow $i$ has a fixed resource trace
+$T_i=\{(r,o)\}$, where $r$ identifies an endpoint capture, router input, or
+router output and $o$ is its cycle offset from launch. The sole decision
+variable is the launch phase $p_i\in\{0,\ldots,F-1\}$. Two claims on the same
+resource are compatible exactly when
 \begin{equation}
-  t_{\mathrm{response}} - t_{\mathrm{accept}} \leq 16+14=30
-  \quad\text{cycles}.
+ (p_i+o)\bmod F \ne (p_j+o')\bmod F .
+ \label{eq:phase-conflict}
 \end{equation}
+The constraint also applies to distinct claims of the same flow. The solver
+enumerates all $F$ candidates for every flow and rejects candidates that
+self-conflict. At each search node it chooses the unplaced flow with the fewest
+currently legal phases and orders those phases by how few remaining candidates
+they exclude. Backtracking still explores every legal phase if necessary, so
+a returned assignment is constructive and failure is exhaustive for that
+$F$; the ordering affects run time, not completeness.
+
+Let $c_r$ be the number of circuit claims on static resource $r$ during one
+frame. A resource has only one service opportunity in each phase, so every
+valid cyclic assignment satisfies
+\begin{equation}
+  F \geq C, \qquad C=\max_r c_r. \label{eq:frame-lower-bound}
+\end{equation}
+Each memory request-capture resource is claimed once by every processor, hence
+$C=12$ for the evaluated endpoints and XY routes. The exact construction
+places all 48 circuits at $F=12$, proving minimum frame length for this fixed
+instance. Table~\ref{tab:launch-phases} gives the resulting launch-phase
+certificate; together with the deterministic XY traces, it regenerates every
+router table and is checked against Eq.~\eqref{eq:phase-conflict} during
+elaboration.
+
+\begin{table}[t]
+  \caption{Minimum-frame launch phases $p_{i,m}$}
+  \label{tab:launch-phases}
+  \centering
+  \begin{tabular}{lrrrr@{\qquad}lrrrr}
+    \hline
+    & $M_0$ & $M_1$ & $M_2$ & $M_3$ & & $M_0$ & $M_1$ & $M_2$ & $M_3$ \\
+    \hline
+    $P_0$ & 4&1&2&3 & $P_6$  & 9&1&2&0 \\
+    $P_1$ & 4&8&7&11& $P_7$  & 4&7&0&3 \\
+    $P_2$ &11&10&7&5& $P_8$  & 0&9&5&10\\
+    $P_3$ & 1&2&8&3 & $P_9$  & 3&2&6&10\\
+    $P_4$ & 6&5&9&2 & $P_{10}$&6&5&3&7 \\
+    $P_5$ &10&7&2&0 & $P_{11}$&8&9&3&0 \\
+    \hline
+  \end{tabular}
+\end{table}
+
+Reservations still advance by one registered hop per cycle. For
+Manhattan distance $d$, the request path, synchronous memory access, return
+injection, response path, and endpoint capture take $2d+4$ cycles. A request
+that has just missed its launch phase waits at most one frame, giving
+\begin{equation}
+  t_{\mathrm{response}} - t_{\mathrm{accept}}
+  \leq F+2d+4 \leq 12+14=26\ \text{cycles}. \label{eq:response-bound}
+\end{equation}
+The longest circuit spans more than one 12-cycle frame; its next launch
+reservation remains idle because each processor permits only one outstanding
+transaction. The modulo-phase conflict check covers overlaps with every other
+circuit.
 The bound remains independent of competing requests, idle reservations, and
 response backpressure while exploiting spatial concurrency.
 
@@ -282,7 +309,7 @@ different lengths without assuming shared caches or atomic operations.
 \section{Results}
 The evaluation uses Chisel 7.7.0, Scala 2.13.18, Verilator 5.050, Yosys 0.67, and
 deterministic random seeds. Table~\ref{tab:validation} summarizes the tests. All
-34 pass. The randomized cycles include unit-length schedules and
+35 pass. The randomized cycles include unit-length schedules and
 non-power-of-two sizes. The injected cases cover an arbiter that skips a client,
 an early-wrapping FIFO pointer, network schedules that stop while idle or under
 response backpressure, and a mesh phase that freezes while a packet is active.
@@ -303,27 +330,29 @@ tests stall response consumers and check their stated round-trip bounds.
     Static router & 2 & 2000 & Detected \\
     Queued crossbar & 3 & 1500 & Detected \\
     Memory NoC & 3 & 1200 & Detected \\
-    4$\times$4 mesh and application & 5 & 5200 & Detected \\
+    4$\times$4 mesh and application & 6 & 5200 & Detected \\
     \hline
   \end{tabular}
 \end{table}
 
-The all-processor directed trace reaches six simultaneous packets and four
+The all-processor directed trace reaches five simultaneous packets and four
 active links. Under 5,200 cycles of randomized requests and response stalls,
-the checker completes 1,546 reads and 1,629 writes and observes maxima of 11
+the checker accepts 1,630 reads and 1,680 writes and observes maxima of ten
 resident packets and nine active links. The global phase matches an independent
-modulo-16 counter throughout. These observations confirm that the tables expose
+modulo-12 counter throughout. These observations confirm that the tables expose
 spatial concurrency rather than reproducing a network-wide mutex.
 
-Figure~\ref{fig:mesh-latency} groups the 3,165 transactions that returned
+Figure~\ref{fig:mesh-latency} groups the 3,298 transactions that returned
 within the randomized trace by their one-way Manhattan distance. The checker
 measures accepted-request to first response-valid latency, so consumer stalls
 do not inflate the result. The label $n$ below each distance is the number of
-completed transactions in that group: 519, 764, 539, 788, and 555 samples,
-which sum to 3,165. The median, 95th percentile, minimum, and maximum are
+completed transactions in that group: 552, 802, 573, 838, and 533 samples,
+which sum to 3,298; twelve further transactions are accepted near the end of the
+trace but return after measurement stops. The median, 95th percentile,
+minimum, and maximum are
 computed separately from each group. Minimum latency rises from 7 to 15 cycles at exactly
 two cycles per additional hop. The maximum reaches, but never exceeds, the
-distance-specific bound $16+2d+4$: 22, 24, 26, 28, and 30 cycles for distances
+distance-specific bound $12+2d+4$: 18, 20, 22, 24, and 26 cycles for distances
 one through five. The spread within each distance is the deterministic wait
 for the flow's next launch phase, rather than interference from other traffic.
 
@@ -332,7 +361,7 @@ for the flow's next launch phase, rather than interference from other traffic.
   \begin{tikzpicture}[x=1.23cm,y=0.145cm,font=\scriptsize]
     \fill[blue!10]
       (1,7) -- (2,9) -- (3,11) -- (4,13) -- (5,15) --
-      (5,30) -- (4,28) -- (3,26) -- (2,24) -- (1,22) -- cycle;
+      (5,26) -- (4,24) -- (3,22) -- (2,20) -- (1,18) -- cycle;
 
     \foreach \y in {10,15,20,25,30} {
       \draw[gray!35] (0.65,\y) -- (5.35,\y);
@@ -343,19 +372,19 @@ for the flow's next launch phase, rather than interference from other traffic.
     \draw[->] (0.65,5.5) -- (5.45,5.5);
 
     \draw[very thick,blue!70!black]
-      plot coordinates {(1,14) (2,14) (3,16) (4,18) (5,21)};
-    \foreach \x/\y in {1/14,2/14,3/16,4/18,5/21}
+      plot coordinates {(1,12) (2,14) (3,17) (4,19) (5,21)};
+    \foreach \x/\y in {1/12,2/14,3/17,4/19,5/21}
       \fill[blue!70!black] (\x,\y) circle[radius=1.35pt];
 
     \draw[very thick,orange!85!black,dash dot]
-      plot coordinates {(1,21) (2,24) (3,26) (4,28) (5,30)};
-    \foreach \x/\y in {1/21,2/24,3/26,4/28,5/30}
+      plot coordinates {(1,18) (2,20) (3,22) (4,24) (5,26)};
+    \foreach \x/\y in {1/18,2/20,3/22,4/24,5/26}
       \fill[orange!85!black] (\x,\y) circle[radius=1.2pt];
 
     \draw[thick,black,dashed]
-      plot coordinates {(1,22) (2,24) (3,26) (4,28) (5,30)};
+      plot coordinates {(1,18) (2,20) (3,22) (4,24) (5,26)};
 
-    \foreach \x/\n in {1/519,2/764,3/539,4/788,5/555} {
+    \foreach \x/\n in {1/552,2/802,3/573,4/838,5/533} {
       \draw (\x,5.5) -- (\x,5.05);
       \node[anchor=north] at (\x,4.85) {\x};
       \node[anchor=north,text=gray!70!black] at (\x,2.9) {$n{=}\n$};
@@ -400,21 +429,40 @@ pre-place-and-route counts, not frequency or final utilization results.
     Static router & 400 & 270 & 3 & 0 \\
     Queued crossbar & 1644 & 893 & 574 & 0 \\
     Memory NoC & 7795 & 1174 & 444 & 8 \\
-    4$\times$4 memory mesh & 20553 & 5364 & 3610 & 8 \\
+    Mesh, $F=12$ & 19915 & 5289 & 3606 & 8 \\
+    Mesh, $F=14$ & 20538 & 5345 & 3611 & 8 \\
+    Mesh, $F=16$ & 20534 & 5355 & 3611 & 8 \\
     \hline
   \end{tabular}
 \end{table}
 
-The scheduled mesh is larger than the earlier single-packet baseline because
-each router now has five packet input registers and a table-controlled
-multi-input/multi-output crossbar. Technology mapping completes at 5,364
-LUT4s and 3,610 flip-flops, but only device-specific place-and-route can
-establish fit and frequency.
+The minimum-frame mesh uses 66 fewer LUT4s and five fewer flip-flops than
+$F=16$, reductions of 1.23\% and 0.14\%, respectively. The differences come
+from constant phase decoding and modulo-counter width: all variants contain
+the same packet registers and eight RAM blocks. Only device-specific
+place-and-route can establish fit and frequency.
 
-These results demonstrate that the experimental infrastructure can distinguish
-a correct fixed schedule from a plausible faulty implementation. They are not
-yet evidence that LLM-generated hardware is generally time-predictable; that
-claim requires repeated isolated generations and the full component suite.
+Table~\ref{tab:frame-comparison} separates the static bound from trace- and
+application-dependent measurements. The minimum frame lowers the analytical
+bound but does not minimize the dot-product execution time; phase alignment of
+dependent requests favors $F=14$. The 12-cycle trace accepts the most
+transactions under this particular random sequence, but this is not a claim
+of uniformly higher average throughput.
+
+\begin{table}[htbp]
+  \caption{Frame-length comparison}
+  \label{tab:frame-comparison}
+  \centering
+  \begin{tabular}{lrrrr}
+    \hline
+    $F$ & Bound & Accepted & Max links & Dot cycles \\
+    \hline
+    12 & 26 & 3310 & 9 & 227 \\
+    14 & 28 & 3151 & 8 & 199 \\
+    16 & 30 & 3199 & 9 & 207 \\
+    \hline
+  \end{tabular}
+\end{table}
 
 Synthesis found issues missed by simulation: Yosys rejected one aggregate
 router assignment, and resettable memory arrays mapped to 3,840 LUTs and 2,488
@@ -427,47 +475,69 @@ preserved the contracts and motivate separate lint and synthesis outcomes.
 The dot-product simulation issues 34 memory transactions: 12 product writes,
 12 product reads, four partial-sum writes, four partial-sum reads, one result
 write, and one independent readback. The partial sums are 88, 94, 94, and 88;
-their total is the expected 364. The six simulation phases---scatter, local
-gather, partial publication, reduction, result publication, and readback---take
-29, 56, 23, 70, 10, and 31 cycles, respectively, for 219 cycles total.
+their total is the expected 364. At $F=12$, the six simulation
+phases---scatter, local gather, partial publication, reduction, result
+publication, and readback---take 25, 63, 24, 74, 17, and 24 cycles,
+respectively, for 227 cycles total. The corresponding $F=14$ and $F=16$
+executions take 199 and 207 cycles.
 The test drives the same ready/valid interfaces used by randomized verification
 and checks every response before advancing the dependent computation. The
 cycle count is an execution measurement for this mapping and initial schedule,
 not a claim of application-level worst-case optimality.
 
 \section{Discussion}
-Simulation cannot establish correctness for untested traces or parameter
-values. A test can also share the same misunderstanding as the generated
-design. Independent reference models, injected-fault testing, seeded traces, and
-explicit contracts reduce this risk but do not eliminate it. The final study
-must therefore report the exact tested configurations and avoid the language
-of proof.
+The optimality result is deliberately scoped. Equation~\eqref{eq:frame-lower-bound}
+is a general resource-congestion bound, but $C=12$ depends on the evaluated
+placement, complete round-trip traces, registered hops, one-cycle synchronous
+memory access, and XY paths. The constructive $F=12$ schedule establishes
+optimality for these 48 flows; it does not imply that congestion is attainable
+for arbitrary topologies, endpoint placements, or route sets. The sweep
+constructs valid schedules for every $F$ from 12 through 24. Backtracking is
+performed at elaboration time and has exponential worst-case complexity, so
+larger instances will require stronger constraint-solving techniques.
 
-Training-data contamination is another threat. T-CREST, Patmos, and S4NoC are
-public projects. Controlled tasks will use new interfaces and configurations,
-withhold golden implementations, and retain complete prompts and agent logs.
-Repeated fresh runs are necessary because a single successful artifact is a
-case study rather than a model evaluation.
+The response bound is independent of offered traffic because phase and table
+selection have no traffic-dependent inputs. Backpressure can retain a response
+and prevent that processor from issuing its next transaction, but it cannot
+delay a response already in another circuit. This isolation is purchased with
+idle reservations and one outstanding transaction per processor. Tagged
+multiple-outstanding transactions and work-conserving use of idle slots would
+improve utilization but require a new timing analysis.
+
+Simulation does not establish correctness outside tested traces and parameters.
+Independent memory oracles, injected-fault tests, fixed seeds, and explicit
+contracts reduce this risk but do not eliminate it. The synthesis counts are
+pre-place-and-route structural estimates; timing closure and FPGA frequency
+remain future measurements.
 
 \section{Conclusion}
-This paper proposes cycle-level time predictability as an evaluation dimension
-for AI-generated hardware. Seven Chisel components pass directed, randomized,
-and fault-injection simulation, lint without errors, and complete generic and
-iCE40-targeted synthesis. The 4$\times$4 memory mesh additionally executes a
-12-processor dot product and satisfies its 30-cycle transaction bound in the
-tested traces. The next steps are execution of the controlled repeated-generation
-protocol, byte-enabled and tagged transactions, less conservative static
-schedules, and place-and-route sweeps with measured frequency.
+This prompt-to-hardware experiment produced a synthesizable Chisel hierarchy,
+executable validation, and a distributed static schedule for complete memory
+transactions in a registered 4$\times$4 mesh. The generated design attains the
+congestion lower bound $F\geq C=12$ for 48 processor--memory circuits and gives
+a 26-cycle traffic-independent response bound. Randomized tests exercise
+spatial concurrency without violating the distance-specific bounds, while the
+three-frame comparison shows that minimizing worst-case response time need not
+minimize mapped-application time. The result is evidence that an LLM agent can
+help produce technically substantive time-predictable hardware, but a single
+successful artifact cannot establish reliability across prompts or models.
+Future work will add controlled independent generations, byte enables,
+transaction tags, stronger schedule objectives, and place-and-route frequency
+measurements.
 
 \section*{Acknowledgment}
 OpenAI Codex (model \texttt{gpt-5.6-sol}, medium reasoning setting; accessed
 21 August 2026) was used to generate all research code and the entire
 manuscript, including the title, abstract, section text, bibliography
 integration, and \LaTeX{} source, based on prompts and research direction
-supplied by the human authors. No portion of the research code or manuscript
-was written without generative-AI assistance.
+supplied by the human author. The paper was prompted and developed through the
+Codex app on an iPad. No portion of the research code or manuscript was written
+without generative-AI assistance.
 
+\clearpage
+\section*{References}
 \balance
+\renewcommand{\refname}{}
 \bibliographystyle{IEEEtran}
 \bibliography{msbib,ai-rtl}
 

@@ -10,8 +10,9 @@ interface, static-permutation router, destination-aware queued crossbar,
 single-hop memory NoC, and a registered 4x4 XY mesh. The mesh connects 12
 processor initiators to four synchronous corner memories. Offline-generated
 TDM tables control every router output, permitting spatial concurrency while
-avoiding run-time arbitration. Each component has an explicit functional and
-timing contract in [spec](spec/).
+avoiding run-time arbitration. The scheduler constructs all 48 round-trip
+processor/memory circuits in a provably minimum 12-cycle frame. Each component
+has an explicit functional and timing contract in [spec](spec/).
 
 ## Requirements
 
@@ -75,17 +76,22 @@ The remaining emitters are `predictable.EmitScheduledNetworkInterface`,
 - Parallel transactions to all memory banks in one static permutation
 - 1,200 cycles of randomized NoC transactions with response backpressure
 - A traffic-independent response bound of one schedule frame plus two cycles
-- One deliberately traffic-dependent schedule mutant per scheduled component
+- One deliberately traffic-dependent faulty schedule per scheduled component
 - Maximum-distance read/write transactions through the registered 4x4 XY mesh
 - Conflict checks for all 48 statically reserved request/response circuits
+- A 12-cycle resource-congestion lower bound and an exact backtracking
+  construction that attains it
+- Conflict-free schedule construction for every frame length from 12 through 24
 - 5,200 cycles of randomized mesh traffic checked against a memory oracle
-- Up to 11 simultaneous packets and nine active links in the randomized trace
-- Stalled-response stability and a 30-cycle accepted-request bound
-- A traffic-dependent mesh-schedule mutant detected by the checker
+- Up to ten simultaneous packets and nine active links in the minimum-frame trace
+- Stalled-response stability and a 26-cycle accepted-request bound
+- A traffic-dependent faulty mesh schedule detected by the checker
 - A 12-processor distributed dot product using all four memories; result 364
-  after 219 simulated cycles
+  after 227, 199, and 207 simulated cycles for 12-, 14-, and 16-cycle frames
+- A 12/14/16-cycle comparison separating worst-case latency, randomized
+  throughput, application mapping, and synthesized area
 
-The complete suite currently contains 34 tests. Randomized checks sweep edge,
+The complete suite currently contains 35 tests. Randomized checks sweep edge,
 non-power-of-two, and larger parameter combinations rather than exercising only
 one instance per generator. Verilator lint, generic Yosys synthesis, and iCE40
 technology mapping cover all default configurations. Generated RTL and reports
@@ -96,7 +102,7 @@ are executed. They do not constitute formal verification.
 
 ## Controlled repeated generations
 
-The current implementation is a pilot artifact, not a model success-rate
+The current implementation is an initial artifact, not a model success-rate
 measurement. The preregisterable protocol, fixed task manifest, run-record
 schema, and isolated prompt templates are in [experiments](experiments/).
 Measured run outputs belong under `experiments/runs/` and are ignored by Git.

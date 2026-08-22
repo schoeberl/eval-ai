@@ -13,7 +13,9 @@ non-conflicting links to advance concurrently without run-time arbitration.
 - Processor identifiers `0` through `11` fill the remaining tiles in row-major
   order.
 - `wordsPerMemory >= 12` and `dataWidth >= 1`.
-- The default static frame contains 16 cycles.
+- The default static frame contains 12 cycles. This is the resource-congestion
+  lower bound for the fixed endpoints and XY routes: every memory-local request
+  capture resource is claimed once by each of the 12 processor circuits.
 - The maximum processor-to-memory Manhattan distance is five hops.
 
 ## Offline schedule
@@ -57,10 +59,14 @@ A processor may have at most one accepted transaction outstanding.
    of requests, idle circuits, memory contents, or response backpressure.
 2. For a route of `d` hops, response valid is raised `2*d + 4` cycles after
    injection. The maximum is therefore 14 cycles for `d = 5`.
-3. A request accepted in cycle `c` raises response valid no later than one frame
-   plus 14 cycles after `c`. For the 16-cycle default frame, the bound is
-   `c + 30`.
-4. Response backpressure can delay acceptance at its processor, but cannot
+3. Every static resource can serve at most one circuit per phase. Each memory
+   endpoint receives one circuit from every processor, so its request-capture
+   resource has 12 claims and `F >= 12`. The exact constructive scheduler
+   places all 48 circuits at `F = 12`, attaining this lower bound.
+4. A request accepted in cycle `c` raises response valid no later than one frame
+   plus 14 cycles after `c`. For the minimum 12-cycle frame, the bound is
+   `c + 26`.
+5. Response backpressure can delay acceptance at its processor, but cannot
    affect another circuit or the global phase.
 
 This baseline uses a cyclic circuit schedule rather than buffering and dynamic

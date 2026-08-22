@@ -66,14 +66,42 @@ class TimePredictableMesh4x4Spec extends AnyFunSpec with ChiselSim {
 
   describe("TimePredictableMesh4x4") {
     it("constructs one conflict-free circuit per processor/memory pair") {
-      val schedule = StaticMeshSchedule.build(frameLength = 16)
+      assert(StaticMeshSchedule.MaximumDistance == 5)
+      assert(StaticMeshSchedule.ResourceCongestionLowerBound == 12)
+      assert(StaticMeshSchedule.MinimumFrameLength == 12)
+      assertThrows[IllegalArgumentException](
+        StaticMeshSchedule.build(StaticMeshSchedule.MinimumFrameLength - 1)
+      )
+
+      val schedule = StaticMeshSchedule.build(StaticMeshSchedule.MinimumFrameLength)
       assert(schedule.flows.size == 48)
       assert(schedule.maximumDistance == 5)
       assert(schedule.maximumInjectionToResponseLatency == 14)
-      assert(schedule.acceptedRequestBound == 30)
+      assert(schedule.acceptedRequestBound == 26)
       assert(schedule.actions.groupBy(a => (a.phase, a.tile, a.output)).forall(_._2.size == 1))
       assert(schedule.actions.groupBy(a => (a.phase, a.tile, a.input)).forall(_._2.size == 1))
       assert(schedule.flows.groupBy(_.processor).forall(_._2.map(_.launchPhase).distinct.size == 4))
+      info("minimum-frame launch phases=" +
+        schedule.launchPhase.map(_.mkString("[", ",", "]")).mkString(" "))
+    }
+
+    it("constructs conflict-free schedules across the frame-length design space") {
+      for (frameLength <- StaticMeshSchedule.MinimumFrameLength to 24) {
+        val schedule = StaticMeshSchedule.build(frameLength)
+        val actionsPerPhase = schedule.actions.groupBy(_.phase).view.mapValues(_.size).toMap
+        assert(schedule.flows.size == 48)
+        assert(schedule.acceptedRequestBound == frameLength + 14)
+        assert(schedule.actions.groupBy(a => (a.phase, a.tile, a.output)).forall(_._2.size == 1))
+        assert(schedule.actions.groupBy(a => (a.phase, a.tile, a.input)).forall(_._2.size == 1))
+        info(
+          s"frame=$frameLength bound=${schedule.acceptedRequestBound} " +
+            s"actions=${schedule.actions.size} peak-actions=${actionsPerPhase.values.max}"
+        )
+        if (Set(12, 14, 16).contains(frameLength)) {
+          info(s"frame=$frameLength action-profile=" +
+            (0 until frameLength).map(phase => actionsPerPhase.getOrElse(phase, 0)).mkString("/"))
+        }
+      }
     }
 
     it("serves the maximum-distance processor-to-memory route within the bound") {
@@ -151,7 +179,9 @@ class TimePredictableMesh4x4Spec extends AnyFunSpec with ChiselSim {
     }
 
     it("matches a memory oracle under randomized traffic and response stalls") {
-      val (words, frameLength) = (16, 16)
+      val words = 16
+      val frameLength = sys.props.get("meshFrameLength").map(_.toInt)
+        .getOrElse(StaticMeshSchedule.MinimumFrameLength)
       val random = new Random(0x4d455348)
       val distanceByFlow = StaticMeshSchedule.build(frameLength).flows
         .map(flow => (flow.processor, flow.memory) -> flow.distance)
@@ -338,7 +368,9 @@ class MeshDotProductApplicationSpec extends AnyFunSpec with ChiselSim {
 
   describe("distributed dot-product application") {
     it("uses all processors and memories and stores the correct final sum") {
-      simulate(new TimePredictableMesh4x4(wordsPerMemory = 16, dataWidth = 32, frameLength = 16)) { dut =>
+      val frameLength = sys.props.get("meshFrameLength").map(_.toInt)
+        .getOrElse(StaticMeshSchedule.MinimumFrameLength)
+      simulate(new TimePredictableMesh4x4(wordsPerMemory = 16, dataWidth = 32, frameLength)) { dut =>
         driveIdle(dut)
         val products = Vector.tabulate(processors) { i => (i + 1) * (12 - i) }
         var totalCycles = 0
@@ -389,7 +421,7 @@ class MeshDotProductApplicationSpec extends AnyFunSpec with ChiselSim {
         totalCycles += phaseCycles.last
         assert(checkedResult == 364)
         info(
-          s"dot-product simulation completed in $totalCycles cycles " +
+          s"dot-product frame=$frameLength completed in $totalCycles cycles " +
             s"(phases ${phaseCycles.mkString("/")}) with result $checkedResult"
         )
       }

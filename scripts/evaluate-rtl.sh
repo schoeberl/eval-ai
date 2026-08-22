@@ -14,7 +14,9 @@ sbt test \
   "runMain predictable.EmitStaticPermutationRouter" \
   "runMain predictable.EmitStaticQueuedCrossbar" \
   "runMain predictable.EmitTimePredictableMemoryNoC" \
-  "runMain predictable.EmitTimePredictableMesh4x4"
+  "runMain predictable.EmitTimePredictableMesh4x4" \
+  "runMain predictable.EmitTimePredictableMesh4x4 14 generated/mesh4x4-f14" \
+  "runMain predictable.EmitTimePredictableMesh4x4 16 generated/mesh4x4-f16"
 
 verilator --lint-only -Wall -Wno-fatal --top-module TdmaArbiter \
   generated/TdmaArbiter.sv >tmp/evaluation/arbiter-lint.log 2>&1
@@ -38,6 +40,12 @@ verilator --lint-only -Wall -Wno-fatal --top-module TimePredictableMemoryNoC \
 verilator --lint-only -Wall -Wno-fatal --top-module TimePredictableMesh4x4 \
   generated/mesh4x4/*.sv \
   >tmp/evaluation/mesh4x4-lint.log 2>&1
+verilator --lint-only -Wall -Wno-fatal --top-module TimePredictableMesh4x4 \
+  generated/mesh4x4-f14/*.sv \
+  >tmp/evaluation/mesh4x4-f14-lint.log 2>&1
+verilator --lint-only -Wall -Wno-fatal --top-module TimePredictableMesh4x4 \
+  generated/mesh4x4-f16/*.sv \
+  >tmp/evaluation/mesh4x4-f16-lint.log 2>&1
 
 yosys -q -p \
   'read_verilog -D SYNTHESIS -sv generated/TdmaArbiter.sv; synth -top TdmaArbiter; tee -o tmp/evaluation/arbiter.json stat -json'
@@ -53,6 +61,10 @@ yosys -q -p \
   'read_verilog -D SYNTHESIS -sv generated/memory-noc/memories_16x32.sv generated/memory-noc/TimePredictableMemoryNoC.sv; synth -top TimePredictableMemoryNoC; tee -o tmp/evaluation/memory-noc.json stat -json'
 yosys -q -p \
   'read_verilog -D SYNTHESIS -sv generated/mesh4x4/*.sv; synth -top TimePredictableMesh4x4; tee -o tmp/evaluation/mesh4x4.json stat -json'
+yosys -q -p \
+  'read_verilog -D SYNTHESIS -sv generated/mesh4x4-f14/*.sv; synth -top TimePredictableMesh4x4; tee -o tmp/evaluation/mesh4x4-f14.json stat -json'
+yosys -q -p \
+  'read_verilog -D SYNTHESIS -sv generated/mesh4x4-f16/*.sv; synth -top TimePredictableMesh4x4; tee -o tmp/evaluation/mesh4x4-f16.json stat -json'
 
 yosys -q -p \
   'read_verilog -D SYNTHESIS -sv generated/TdmaArbiter.sv; synth_ice40 -top TdmaArbiter; tee -o tmp/evaluation/arbiter-ice40.json stat -json'
@@ -68,9 +80,13 @@ yosys -q -p \
   'read_verilog -D SYNTHESIS -sv generated/memory-noc/memories_16x32.sv generated/memory-noc/TimePredictableMemoryNoC.sv; synth_ice40 -top TimePredictableMemoryNoC; tee -o tmp/evaluation/memory-noc-ice40.json stat -json'
 yosys -q -p \
   'read_verilog -D SYNTHESIS -sv generated/mesh4x4/*.sv; synth_ice40 -top TimePredictableMesh4x4; tee -o tmp/evaluation/mesh4x4-ice40.json stat -json'
+yosys -q -p \
+  'read_verilog -D SYNTHESIS -sv generated/mesh4x4-f14/*.sv; synth_ice40 -top TimePredictableMesh4x4; tee -o tmp/evaluation/mesh4x4-f14-ice40.json stat -json'
+yosys -q -p \
+  'read_verilog -D SYNTHESIS -sv generated/mesh4x4-f16/*.sv; synth_ice40 -top TimePredictableMesh4x4; tee -o tmp/evaluation/mesh4x4-f16-ice40.json stat -json'
 
 printf '%-20s %10s %10s %10s %10s\n' Component Cells iCE40-LUT4 iCE40-FF Warnings
-for component in arbiter fifo network-interface router queued-crossbar memory-noc mesh4x4; do
+for component in arbiter fifo network-interface router queued-crossbar memory-noc mesh4x4 mesh4x4-f14 mesh4x4-f16; do
   cells="$(jq -r '.design.num_cells' "tmp/evaluation/$component.json")"
   luts="$(jq -r '.design.num_cells_by_type.SB_LUT4 // 0' "tmp/evaluation/$component-ice40.json")"
   flip_flops="$(jq '[.design.num_cells_by_type | to_entries[] | select(.key | test("^SB_DFF")) | .value] | add // 0' "tmp/evaluation/$component-ice40.json")"

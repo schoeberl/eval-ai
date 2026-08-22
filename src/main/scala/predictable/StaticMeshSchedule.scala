@@ -1,13 +1,11 @@
 package predictable
 
-import scala.collection.mutable
-
 /** Elaboration-time construction of a cyclic, per-router-output TDM schedule.
   *
   * Every processor/memory pair receives one complete request/response circuit
   * per frame. Reservations are offset by one cycle per registered hop. The
-  * greedy placement is deterministic and checks both output and input-port
-  * conflicts; unused reservations simply carry no packet.
+  * exact backtracking placement is deterministic and checks both output and
+  * input-port conflicts; unused reservations simply carry no packet.
   */
 object StaticMeshSchedule {
   val MeshWidth = 4
@@ -75,6 +73,12 @@ object StaticMeshSchedule {
 
   private def x(tile: Int): Int = tile % MeshWidth
   private def y(tile: Int): Int = tile / MeshWidth
+
+  val MaximumDistance: Int = (for {
+    processorTile <- ProcessorTiles
+    memoryTile <- MemoryTiles
+  } yield math.abs(x(processorTile) - x(memoryTile)) +
+    math.abs(y(processorTile) - y(memoryTile))).max
 
   private def route(source: Int, destination: Int): Vector[Int] = {
     val horizontal = if (x(source) <= x(destination)) {
@@ -172,10 +176,27 @@ object StaticMeshSchedule {
     Candidate(processor, memory, launchPhase, distance, actions.toVector, resources)
   }
 
-  def build(frameLength: Int = 16): Schedule = {
-    require(frameLength >= 16, "the frame must exceed the longest transaction pipeline")
-    val used = mutable.Set.empty[(Int, Int, Int, Int)]
-    val placed = mutable.ArrayBuffer.empty[Flow]
+  /** Every claim on a static resource needs a distinct phase.  Count claims
+    * without wrapping them onto a short frame to obtain a congestion lower
+    * bound that applies to every cyclic schedule for this route set.
+    */
+  val ResourceCongestionLowerBound: Int = {
+    val unwrappedFrameLength = 2 * MaximumDistance + 5
+    val claims = for {
+      processor <- ProcessorTiles.indices
+      memory <- MemoryTiles.indices
+      (_, tile, kind, port) <- candidate(processor, memory, 0, unwrappedFrameLength).resources
+    } yield (tile, kind, port)
+    claims.groupBy(identity).values.map(_.size).max
+  }
+
+  val MinimumFrameLength: Int = ResourceCongestionLowerBound
+
+  def build(frameLength: Int = MinimumFrameLength): Schedule = {
+    require(
+      frameLength >= MinimumFrameLength,
+      s"the frame must be at least the resource-congestion bound $MinimumFrameLength"
+    )
     val pairs = for {
       distance <- (1 to 5).reverse
       processor <- ProcessorTiles.indices
@@ -183,25 +204,55 @@ object StaticMeshSchedule {
       if route(ProcessorTiles(processor), MemoryTiles(memory)).size - 1 == distance
     } yield (processor, memory)
 
-    pairs.foreach { case (processor, memory) =>
+    val candidates = pairs.map { case pair @ (processor, memory) =>
       val phaseOrder = (0 until frameLength).map(offset =>
         (processor * MemoryTiles.size + memory + offset) % frameLength
       )
-      val selected = phaseOrder.iterator
-        .map(phase => candidate(processor, memory, phase, frameLength))
-        .find(candidate => candidate.resources.forall(resource => !used(resource)))
-        .getOrElse(throw new IllegalArgumentException(
-          s"cannot place P$processor-M$memory in a $frameLength-cycle static mesh schedule"
-        ))
-      used ++= selected.resources
-      placed += Flow(
+      pair -> phaseOrder.map(phase => candidate(processor, memory, phase, frameLength)).toVector
+    }.toMap
+    val pairOrder = pairs.zipWithIndex.toMap
+
+    def search(
+        remaining: Vector[(Int, Int)],
+        used: Set[(Int, Int, Int, Int)]
+    ): Option[Vector[Candidate]] = {
+      if (remaining.isEmpty) Some(Vector.empty)
+      else {
+        val available = remaining.map { pair =>
+          pair -> candidates(pair).filter(_.resources.forall(resource => !used(resource)))
+        }
+        if (available.exists(_._2.isEmpty)) None
+        else {
+          val (selectedPair, selectedCandidates) = available.minBy { case (pair, choices) =>
+            (choices.size, pairOrder(pair))
+          }
+          val rest = remaining.filterNot(_ == selectedPair)
+          val leastConstrainingFirst = selectedCandidates.sortBy { selected =>
+            rest.iterator.flatMap(candidates).count(other =>
+              other.resources.exists(selected.resources.contains)
+            )
+          }
+          leastConstrainingFirst.iterator.flatMap { selected =>
+            search(rest, used ++ selected.resources).map(selected +: _)
+          }.take(1).toVector.headOption
+        }
+      }
+    }
+
+    val placed = search(pairs.toVector, Set.empty).getOrElse(
+      throw new IllegalArgumentException(
+        s"cannot place all processor-memory circuits in a $frameLength-cycle static mesh schedule"
+      )
+    )
+    Schedule(
+      frameLength,
+      placed.map(selected => Flow(
         selected.processor,
         selected.memory,
         selected.launchPhase,
         selected.distance,
         selected.actions
-      )
-    }
-    Schedule(frameLength, placed.toVector.sortBy(flow => (flow.processor, flow.memory)))
+      )).sortBy(flow => (flow.processor, flow.memory))
+    )
   }
 }
