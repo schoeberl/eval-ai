@@ -7,6 +7,7 @@
 \usepackage{textcomp}
 \usepackage{xcolor}
 \usepackage{tikz}
+\usetikzlibrary{positioning}
 \usepackage{balance}
 \usepackage[hidelinks]{hyperref}
 
@@ -107,16 +108,28 @@ this artifact, the tested parameters and traces, and the stated tool versions.
 \section{Related Work}
 VerilogEval and RTLLM established simulator-backed benchmarks for LLM RTL
 generation \cite{liu:verilogeval:2023,lu:rtllm:2024}. Chip-Chat demonstrated
-an interactive end-to-end hardware case study, while ReChisel applies iterative
-compiler and simulator feedback specifically to Chisel
-\cite{blocklove:chipchat:2023,niu:rechisel:2025}. These works principally
-measure syntactic and functional outcomes. Our experiment adds a domain-specific
-axis: whether externally visible service opportunities and derived latency
-bounds remain independent of traffic, while also requiring the generated
-artifact to make a nontrivial scheduling contribution.
+an interactive end-to-end hardware case study
+\cite{blocklove:chipchat:2023}. RTLCoder studies open-source training and
+fine-tuning for RTL generation, RTLFixer uses compiler feedback to repair
+syntax errors, and MAGE coordinates multiple agents across generation and
+verification \cite{liu:rtlcoder:2025,tsai:rtlfixer:2024,zhao:mage:2025}.
+ReChisel applies iterative compiler and simulator feedback specifically to
+Chisel, while AssertLLM targets generation of verification assertions
+\cite{niu:rechisel:2025,yan:assertllm:2025}. These works principally measure
+syntactic, functional, repair, or assertion-generation outcomes. Our experiment
+adds a domain-specific axis: whether externally visible service opportunities
+and derived latency bounds remain independent of traffic. It also evaluates
+generation of a parameterized Scala/Chisel generator rather than one fixed RTL
+module. Recent work catalogues hardware-generator patterns enabled by this
+embedding \cite{hwgen:chisel:2024,scala:def:hw:jnl}.
 
 S4NoC demonstrated a small statically scheduled NoC in which unused slots stay
 idle, eliminating traffic-dependent arbitration \cite{t-crest:s4noc}.
+Brandner and Schoeberl formulate static routing as an offline scheduling
+problem for symmetric real-time NoCs \cite{t-crest:nocsched}. Their separation
+of route computation from run-time transport is close to our approach; our
+resource traces additionally couple each request to its memory capture and
+reverse response path.
 Argo uses statically scheduled TDM virtual circuits to provide bounded latency
 and bandwidth with distributed router schedules
 \cite{t-crest:argo:tvlsi2015}; a later Chisel implementation added
@@ -132,21 +145,89 @@ time-predictable service \cite{t-crest:memnoc}, and later work distributes
 shared memory across a multicore system \cite{t-crest:tpdistmem:2018}. Our work
 differs in reserving the complete request and response path for every
 processor--memory pair in a bidirectional mesh and in attaining the resource
-congestion bound for the complete round-trip trace. Chisel provides parameterized
+congestion bound for the complete round-trip trace. The wider T-CREST platform
+illustrates how predictable processors, memories, and interconnects form a
+complete time-critical multicore \cite{t-crest:designtest2018}. Chisel provides parameterized
 construction and elaboration-time generation of the resulting router tables
 \cite{chisel:dac2012}.
 
-\section{Experimental Artifact and Schedule Construction}
+\section{Experimental Method}
 The human author supplied the research direction and prompted functional and
 cycle-level contracts; the AI agent generated all research code and manuscript
-text. Iteration used compiler diagnostics, failing simulations, lint, and
-synthesis results. Validation uses independent software queues and memory
-oracles, directed boundary cases, fixed-seed randomized traffic, deliberately
-faulty schedulers, RTL linting, and generic plus iCE40-targeted synthesis. This
-is one evolving agent session rather than controlled independent generations.
-It therefore demonstrates a feasible outcome and exposes a reproducible
-artifact, but cannot estimate the probability that the model would succeed on
-a fresh run.
+text. The experiment was not a single unconstrained request. It was a
+longitudinal engineering session in which the human selected the research
+problem, challenged architectural choices, and requested progressively stronger
+artifacts. The coding agent translated those directions into contracts, Chisel
+generators, tests, scripts, measurements, and paper revisions.
+
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}[
+      node distance=2.5mm,
+      box/.style={draw, rounded corners=1pt, align=center,
+        text width=0.79\columnwidth, minimum height=5.5mm,
+        inner sep=2pt, font=\scriptsize},
+      arrow/.style={->, line width=0.45pt}
+    ]
+    \node[box,fill=blue!7] (contract) {Human direction and explicit functional, temporal, and tool contracts};
+    \node[box,fill=green!7,below=of contract] (generate) {Codex generates or revises Scala/Chisel, checkers, and scripts};
+    \node[box,fill=orange!9,below=of generate] (execute) {Elaborate and simulate; run fault-detection tests, Verilator, and Yosys};
+    \node[box,fill=purple!7,below=of execute] (evidence) {Record test, latency, application, and synthesis evidence};
+    \draw[arrow] (contract) -- (generate);
+    \draw[arrow] (generate) -- (execute);
+    \draw[arrow] (execute) -- (evidence);
+    \draw[arrow] (execute.east) -- ++(0.23,0) |- (generate.east);
+  \end{tikzpicture}
+  \caption{Longitudinal generation and validation loop. Tool failures and
+  contract violations were returned to the same coding-agent context.}
+  \label{fig:method-loop}
+\end{figure}
+
+Figure~\ref{fig:method-loop} shows the operational loop. Each component first
+received a prose contract covering both ordinary functionality and the timing
+behavior that must remain invariant. The agent then generated implementation
+and executable checks. A change was retained only after the relevant test suite
+passed and generated RTL was accepted by downstream tools. Git commits retain
+the progression from individual arbitration and buffering components, through
+a scheduled single-memory interconnect, to the exact-scheduled 4$\times$4
+memory mesh. Generated RTL, class files, reports, and the PDF are deliberately
+excluded from version control; they are regenerated from source.
+
+\begin{table}[t]
+  \caption{Progressive construction and independent evidence}
+  \label{tab:construction}
+  \centering
+  \begin{tabular}{p{0.15\columnwidth}p{0.27\columnwidth}p{0.38\columnwidth}}
+    \hline
+    Stage & Generated artifact & Principal evidence \\
+    \hline
+    Primitives & Arbiter and FIFO & Boundary cases, queue model, fault detection \\
+    Endpoint & Scheduled interface & Ready/valid stalls, fixed phase counter \\
+    Switching & Router and crossbar & Permutation/queue models, idle-slot checks \\
+    Memory & Read/write NoC & Memory oracle and round-trip bound \\
+    Mesh & 48 circuits and scheduler & Conflict certificate, random traffic, application \\
+    Tool flow & RTL and scripts & Verilator plus generic/iCE40 Yosys synthesis \\
+    \hline
+  \end{tabular}
+\end{table}
+
+Validation uses reference structures separate from the design datapath:
+software queues for ordering, a memory oracle for read/write state, and an
+independent modulo counter for global phase. Directed boundary cases are
+supplemented by fixed-seed randomized traffic and response stalls. Seven
+test-only faulty implementations each violate a named contract and confirm
+that the corresponding checker can observe the failure. These checks avoid
+comparison against a second copy of the generated RTL, although both tests and
+design were produced in the same agent session.
+
+The reported versions, seeds, topology, frame lengths, launch-phase
+certificate, and application mapping are fixed in the repository. Commands for
+testing, linting, generic synthesis, and iCE40 technology mapping are scripted.
+This supports repetition of the reported experiment, but it is not a controlled
+study of model reliability: prompts evolved with the artifact, and no fresh
+context was used to measure independent success probability.
+
+\section{Artifact and Schedule Construction}
 
 \subsection{\texorpdfstring{4$\times$4}{4x4} Demonstrator}
 Figure~\ref{fig:mesh-setup} shows the implemented system.
@@ -464,12 +545,31 @@ of uniformly higher average throughput.
   \end{tabular}
 \end{table}
 
-Synthesis found issues missed by simulation: Yosys rejected one aggregate
-router assignment, and resettable memory arrays mapped to 3,840 LUTs and 2,488
-flip-flops. Equivalent scalar selection enabled synthesis; synchronous memories
-then reduced the NoC to 1,174 LUTs and 444 flip-flops with eight RAM blocks.
-CIRCT's Yosys-compatible lowering avoided packed local arrays. These repairs
-preserved the contracts and motivate separate lint and synthesis outcomes.
+Table~\ref{tab:feedback} records four consequential feedback episodes rather
+than hiding them behind the final successful result. The original 16-cycle
+frame was functionally correct but lacked an optimality argument. Counting
+memory-capture claims exposed the 12-cycle lower bound; exhaustive placement
+then produced the matching certificate in Table~\ref{tab:launch-phases}.
+The other three episodes were exposed only when the generated RTL crossed the
+Chisel--CIRCT--Yosys tool boundary. Each repair was rerun through simulation and
+synthesis so that tool compatibility did not silently weaken the timing
+contract.
+
+\begin{table}[t]
+  \caption{Tool and analysis feedback that changed the artifact}
+  \label{tab:feedback}
+  \centering
+  \begin{tabular}{p{0.23\columnwidth}p{0.17\columnwidth}p{0.40\columnwidth}}
+    \hline
+    Initial issue & Detected by & Retained repair/evidence \\
+    \hline
+    Conservative $F=16$ frame & Resource audit & Exact $F=12$ schedule attaining $C=12$ \\
+    Aggregate router assignment rejected & Yosys & Equivalent scalar input selection \\
+    Resettable arrays used 3840 LUTs, 2488 FFs & iCE40 mapping & Synchronous banks: 1174 LUTs, 444 FFs, 8 RAMs \\
+    Packed local arrays incompatible & CIRCT / Yosys & Compatible array lowering \\
+    \hline
+  \end{tabular}
+\end{table}
 
 \subsection{Application Simulation}
 The dot-product simulation issues 34 memory transactions: 12 product writes,
@@ -504,11 +604,34 @@ idle reservations and one outstanding transaction per processor. Tagged
 multiple-outstanding transactions and work-conserving use of idle slots would
 improve utilization but require a new timing analysis.
 
-Simulation does not establish correctness outside tested traces and parameters.
-Independent memory oracles, injected-fault tests, fixed seeds, and explicit
-contracts reduce this risk but do not eliminate it. The synthesis counts are
-pre-place-and-route structural estimates; timing closure and FPGA frequency
-remain future measurements.
+\subsection{Threats to Validity}
+This is a single longitudinal case study using one model version, one reasoning
+setting, and one accumulating conversation. It does not provide a denominator
+of failed attempts, compare models, or distinguish the benefit of long-context
+feedback from the model's initial-generation ability. The human also redirected
+the architecture from per-router arbitration to global static scheduling and
+requested the frame-length audit. Consequently, the proper conclusion is that
+the human--agent process produced this artifact, not that an unaided prompt
+reliably produces it. A controlled follow-up should freeze the prompt and tool
+environment, start multiple independent contexts, retain every attempt, and
+report compile, test, timing-contract, and synthesis success separately.
+
+The implementation and its tests were generated in the same session, creating
+a risk of correlated misunderstandings. Independent queue and memory models,
+fault-detection tests, analytical bounds, and synthesis provide heterogeneous
+evidence, but none is a formal proof of RTL correctness. Simulation does not
+establish behavior outside the tested traces and parameter values, and the
+minimum-frame proof is specific to the extracted resource model. An independent
+review of the contracts or formal checking of the generated schedules would
+reduce this internal-validity threat without changing the hardware architecture.
+
+Finally, results cover one 4$\times$4 topology, four memory locations, XY
+routing, full-word operations, and one mapped dot product. Application timing
+may change under other dependency graphs or data placements. Synthesis counts
+are pre-place-and-route structural estimates for an iCE40 target; they do not
+establish timing closure, maximum frequency, or energy. These limitations
+separate the demonstrated feasibility and timing argument from broader claims
+about scalability or implementation quality.
 
 \section{Conclusion}
 This prompt-to-hardware experiment produced a synthesizable Chisel hierarchy,
