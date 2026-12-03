@@ -1,0 +1,191 @@
+============================================================================ 
+DATE 2027 Reviews for Submission #63
+============================================================================ 
+
+Title: Prompt-to-Predictable RTL: Evaluating AI-Generated Time-Predictable Hardware in Chisel
+Authors: Martin Schoeberl
+
+
+============================================================================
+                            REVIEWER #1
+============================================================================
+
+---------------------------------------------------------------------------
+Reviewer's Scores
+---------------------------------------------------------------------------
+                           Overall Value: -1
+The paper falls within the scope of the topic: Completely
+
+Topic Relevance
+---------------------------------------------------------------------------
+Touches the track by presenting a statically scheduled, time-predictable memory Network-on-Chip connecting processors and memories on a 4x4 mesh.
+---------------------------------------------------------------------------
+
+
+Summary of ideas
+---------------------------------------------------------------------------
+The paper explores whether an AI coding agent (OpenAI Codex) can generate synthesizable, time-predictable hardware from natural-language prompts. The generated artifact is a Chisel-based $4\times4$ mesh memory NoC using a conflict-free, elaboration-time cyclic TDM scheduler that attains a proven resource congestion lower bound ($F=12$) with traffic-independent response bounds.
+---------------------------------------------------------------------------
+
+
+Strong points
+---------------------------------------------------------------------------
+Highly candid documentation of prompt-to-RTL engineering, including compilation failures, tool mismatches, and automated testing loops.  
+The resulting TDM memory NoC proves an exact round-trip scheduling bound and is validated through RTL synthesis on an open-source flow (Yosys / iCE40)
+---------------------------------------------------------------------------
+
+
+Weak points
+---------------------------------------------------------------------------
+The actual interconnect concept (statically scheduled TDM mesh with table-based routing) is essentially identical to well-known prior works (e.g., S4NoC, Argo, T-CREST), offering negligible novelty in NoC microarchitecture.   
+As the authors acknowledge, this is an uncontrolled single-case study with heavy human steering and guidance, offering limited generalized scientific insight into either automated RTL generation or advanced on-chip networking.
+---------------------------------------------------------------------------
+
+
+
+============================================================================
+                            REVIEWER #2
+============================================================================
+
+---------------------------------------------------------------------------
+Reviewer's Scores
+---------------------------------------------------------------------------
+                           Overall Value: -1
+The paper falls within the scope of the topic: Completely
+
+Topic Relevance
+---------------------------------------------------------------------------
+Hardware design with LLMs aligns with the scope of DATE.
+---------------------------------------------------------------------------
+
+
+Summary of ideas
+---------------------------------------------------------------------------
+An LLM coding agent is used to generate a synthesizable and time-predictable NoC system from natural language.
+The language used is Chisel.
+The time predictability is evaluated by running an application that computes dot products.
+---------------------------------------------------------------------------
+
+
+Strong points
+---------------------------------------------------------------------------
+Focusing on time predictability in circuit generation using LLM coding agents is an important point.
+---------------------------------------------------------------------------
+
+
+Weak points
+---------------------------------------------------------------------------
+In this paper, only a simple application such as a distributed dot product is executed to evaluate the LLM-generated circuit. 
+Although the paper properly mentions the unverified features and the limitations of the drawn conclusions caused by this, evaluation and verification with practical applications would be desired.
+---------------------------------------------------------------------------
+
+
+
+============================================================================
+                            REVIEWER #3
+============================================================================
+
+---------------------------------------------------------------------------
+Reviewer's Scores
+---------------------------------------------------------------------------
+                           Overall Value: -3
+The paper falls within the scope of the topic: Completely
+
+Topic Relevance
+---------------------------------------------------------------------------
+The paper mainly focuses on an LLM agent-based hardware design flow, using a time-predictable NoC as its case study. Although the primary focus is on AI-assisted hardware generation, the case study includes static TDM scheduling and bounded memory-access latency, which are relevant to D7.
+---------------------------------------------------------------------------
+
+
+Summary of ideas
+---------------------------------------------------------------------------
+This paper validates the use of an LLM coding agent to implement a time-predictable NoC design with existing hardware construction and verification tools. The generated design is evaluated on a 4Ã—4 mesh with 12 processors and four memory endpoints, using static TDM scheduling to achieve a minimum frame length of 12 cycles and a traffic-independent memory response latency bound of 26 cycles.
+---------------------------------------------------------------------------
+
+
+Strong points
+---------------------------------------------------------------------------
+- It combines the popular coding agent with a specific hardware design problem.
+- It includes comprehensive validation, including functional tests, randomized traffic, fault injection, and synthesis results
+---------------------------------------------------------------------------
+
+
+Weak points
+---------------------------------------------------------------------------
+- The paper does not introduce a reusable EDA methodology beyond applying an existing LLM coding agent and design tools.
+
+- The proposed longitudinal engineering process heavily depends on human guidance, but its process is not sufficiently characterized.
+
+- The novelty of the NoC scheduling approach is limited. The paper does not establish the technical advantages of its round-trip scheduling approach.
+There are many existing frameworks on RTL generation with LLM [1, 2, 3]. The paper lacks discussion on its uniqueness. 
+
+[1] Liu, Shang, et al. "Rtlcoder: Fully open-source and efficient llm-assisted rtl code generation technique." IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems 44.4 (2024): 1448-1461.
+[2] Zhao, Yujie, et al. "Mage: A multi-agent engine for automated rtl code generation." 2025 62nd ACM/IEEE Design Automation Conference (DAC). IEEE, 2025.
+[3] Niu, Juxin, et al. "Rechisel: Effective automatic chisel code generation by llm with reflection." 2025 62nd ACM/IEEE Design Automation Conference (DAC). IEEE, 2025.
+
+
+- The manuscript is totally produced by AI as shown in the methodology and acknowledgement sections, which is bad in the readability.
+
+- The manuscript seems to be generated by LLM. Though I appreciate the authors are honest and disclose the AI usage in acknowledge section, it's still important to review LLM's outputs, since it can make mistakes and make the paper hard to follow.
+---------------------------------------------------------------------------
+
+
+Other comments
+---------------------------------------------------------------------------
+See strengths and weaknesses.
+The paper offers a complete engineering demonstration, but does not show a new EDA methodology or a substantial NoC scheduling advance. The evaluation focuses on a single NoC design, which provides limited evidence of applicability. Some parts of the paper are hard to read. For example, in the abstract, it includes the notation without the description (F).
+---------------------------------------------------------------------------
+
+
+
+============================================================================
+                            REVIEWER #4
+============================================================================
+
+---------------------------------------------------------------------------
+Reviewer's Scores
+---------------------------------------------------------------------------
+                           Overall Value: -1
+The paper falls within the scope of the topic: Borderline
+
+Topic Relevance
+---------------------------------------------------------------------------
+I think this paper is better suited to a AI-based hardware generation or EDA tools.
+---------------------------------------------------------------------------
+
+
+Summary of ideas
+---------------------------------------------------------------------------
+The paper describes the process of generation the RTL of a time-predictable interconnect using AI. The whole paper text, the artifcats and results have been elaborated by OpenAI Codex
+---------------------------------------------------------------------------
+
+
+Strong points
+---------------------------------------------------------------------------
+The topic is relevant, and the use of AI is explicitly acknowledged upfront
+---------------------------------------------------------------------------
+
+
+Weak points
+---------------------------------------------------------------------------
+The paper does not provide a comparison with prior work, and the related work section is incomplete.
+
+Several parts of the paper are difficult to follow.
+---------------------------------------------------------------------------
+
+
+Other comments
+---------------------------------------------------------------------------
+The paper, which is entirely AI-generated, describes an exercise in developing an RTL implementation of a time-predictable interconnect exclusively through prompts to an AI tool. The paper itself has also been fully generated by the tool.
+
+In my view, the approach is interesting. However, I do not think the paper is particularly well suited to this track, since its contribution from the NoC perspective is rather limited in terms of both novelty and technical advances.
+
+Furthermore, the paper lacks a comparison of the proposed solution with existing approaches, particularly under different contention scenarios. The related work section does not cover the full spectrum of real-time NoCs and appears to focus heavily on the T-CREST project and its derivatives. This has evidently influenced the design choices made by the AI tool, yet the paper does not provide an actual comparison with these existing implementations. Including such a comparison would significantly strengthen the paper.
+
+To some extent, I was expecting the paper to provide insights along the lines of: *"AI tools can generate new or better NoC solutions to a given problem"*, rather than simply demonstrating that an AI tool can identify conflict-free configurations for a specific set of requirements and traffic flows.
+
+Additionally, I believe it would be particularly interesting to analyse how the generated solution compares with alternative approaches, such as DCFNoC [1].
+
+[1] Tomás Picornell, José Flich, Carles Hernández, and José Duato. 2019. DCFNoC: A Delayed Conflict-Free Time Division Multiplexing Network on Chip. In Proceedings of the 56th Annual Design Automation Conference 2019 (DAC '19).
+---------------------------------------------------------------------------
+
