@@ -100,9 +100,17 @@ are ignored by Git and must not be committed.
 The tests provide empirical evidence for the configurations and traces that
 are executed. They do not constitute formal verification.
 
-## Controlled repeated generations
+## Reproduce the independent generation trials
 
-The current implementation is an initial artifact, not a model success-rate
-measurement. The preregisterable protocol, fixed task manifest, run-record
-schema, and isolated prompt templates are in [experiments](experiments/).
-Measured run outputs belong under `experiments/runs/` and are ignored by Git.
+With an authenticated Codex CLI, Python 3, sbt, Verilator, and Yosys, run the
+three fresh-context trials for each component:
+
+```sh
+python3 experiments/run-generation.py --task tdma-arbiter --model gpt-6-astra --effort medium --runs 3
+python3 experiments/run-generation.py --task predictable-fifo --model gpt-6-astra --effort medium --runs 3
+```
+
+The [experiment protocol](experiments/protocol.md) explains the held-out
+checks and repair budget and describes the broader planned evaluation. The
+runner saves prompts, candidate sources, logs, and outcomes under
+`experiments/runs/`, which Git ignores.

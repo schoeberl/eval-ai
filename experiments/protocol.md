@@ -1,9 +1,29 @@
 # Controlled repeated-generation protocol
 
-This protocol turns the current hand-built pilot into a repeatable evaluation
-of AI-generated time-predictable Chisel. It is intended to be fixed before the
-first measured run. Changes after data collection starts require a new protocol
-version and must not be applied retroactively.
+This protocol specifies a multi-task evaluation of AI-generated
+time-predictable Chisel. It is intended to be fixed before the first measured
+run of that evaluation. Changes after data collection starts require a new
+protocol version and must not be applied retroactively.
+
+## Initial component trials
+
+`python3 experiments/run-generation.py --task tdma-arbiter --model gpt-6-astra --effort medium --runs 3`
+runs a small first-pass and repair study for the TDMA arbiter. Use
+`--task predictable-fifo` for the bounded FIFO. The runner
+requires an authenticated Codex CLI, Python 3, sbt, Verilator, and Yosys.
+The experimental unit is one fresh initial context. Up to two repair
+attempts use fresh contexts with the fixed contract, preceding candidate,
+and filtered diagnostics. Tool invocations by the model invalidate that
+attempt. No manual steering is permitted during a trial.
+
+These trials reuse the pre-existing regression suites, including two
+directed checks and one deliberate-fault check per component. The arbiter
+suite exercises 1,000 randomized cycles over three configurations and the
+FIFO suite exercises 2,000 over four. The suites are held out from candidate
+generation. The runner then checks lint, generic synthesis, and iCE40
+mapping. The multi-task protocol below calls for newly developed checkers.
+The runner writes attempt-level JSON records and logs in the ignored
+`experiments/runs/` directory.
 
 ## Research question
 

@@ -43,9 +43,9 @@ backpressure, tests whether the checkers detect deliberate timing faults,
 and runs lint and synthesis on emitted RTL. The final artifact passes 35
 tests and meets a 26-cycle response bound on the tested mesh traces. The
 case study documents how architectural feedback and downstream tool failures
-led to design revisions. It provides feasibility evidence from one guided
-session and motivates a controlled comparison of first-pass generation and
-diagnostic-driven repair.
+led to design revisions. In fresh contexts, three TDMA arbiter candidates
+and three bounded FIFO candidates passed the fixed checks on their first
+attempt. The study observed no repair attempts on these two components.
 \keywords{AI-assisted hardware design \and Chisel \and Hardware generators
   \and Cycle-level verification \and Time predictability}
 \end{abstract}
@@ -88,6 +88,9 @@ generated code. The resulting evidence spans functional and timing tests,
 deliberate faults, and synthesis. The memory NoC is the integration case
 study. Its schedule certificate and response bound give the evaluation
 specific properties to check across the generated scheduler and RTL.
+We complement the mesh case study with fresh-context trials of two
+component contracts, using the same acceptance checks for every
+candidate of a given component.
 
 \section{Related Work}
 VerilogEval and RTLLM established simulator-backed benchmarks for LLM RTL
@@ -97,15 +100,16 @@ an interactive end-to-end hardware case study
 fine-tuning for RTL generation, RTLFixer uses compiler feedback to repair
 syntax errors, and MAGE coordinates multiple agents across generation and
 verification \cite{liu:rtlcoder:2025,tsai:rtlfixer:2024,zhao:mage:2025}.
-ReChisel applies iterative compiler and simulator feedback specifically to
-Chisel, while AssertLLM targets generation of verification assertions
-\cite{niu:rechisel:2025,yan:assertllm:2025}. These works principally measure
-syntactic, functional, repair, or assertion-generation outcomes. Our experiment
-adds a domain-specific axis: whether externally visible service opportunities
-and derived latency bounds remain independent of traffic. It also evaluates
-generation of a parameterized Scala/Chisel generator rather than one fixed RTL
-module. Recent work catalogues hardware-generator patterns enabled by this
-embedding \cite{hwgen:chisel:2024,scala:def:hw:jnl}.
+ReChisel is particularly close to this study because it iteratively revises
+Chisel code using compiler and simulation feedback \cite{niu:rechisel:2025}.
+AssertLLM studies generation of verification assertions
+\cite{yan:assertllm:2025}. This case study follows an engineer and a general-purpose
+coding agent as they build and validate a system of parameterized Chisel
+generators. It examines whether the generated hardware maintains cycle-level
+service guarantees under competing traffic and backpressure, what defects the
+generated checkers can detect, and which issues only surface during synthesis.
+Recent work catalogues hardware-generator patterns enabled by Scala and Chisel
+\cite{hwgen:chisel:2024,scala:def:hw:jnl}.
 
 S4NoC demonstrated a small statically scheduled NoC in which unused slots stay
 idle, eliminating traffic-dependent arbitration \cite{t-crest:s4noc}.
@@ -123,6 +127,14 @@ composable or guaranteed services through connection-oriented TDM
 \cite{aether:dac2010,daelite:tc2012}. These designs motivate local schedule
 tables, but their principal abstraction is a communication channel rather than
 a complete memory operation with a synchronously timed return.
+
+DCFNoC uses a channel dependency graph to determine delays that eliminate
+contention inside the network \cite{picornell:dcfnoc:2019}. The case-study mesh
+instead assigns launch phases to fixed request and response traces that
+include memory service. A quantitative comparison would need to exercise
+both designs with the same endpoints, memory timing, and offered traffic,
+and measure complete transaction latency under contention. The results
+reported here characterize only the case-study mesh.
 
 The T-CREST memory NoC couples processor requests to a shared memory path with
 time-predictable service \cite{t-crest:memnoc}, and later work distributes
@@ -542,7 +554,9 @@ questioned the 16-cycle frame and asked for an architectural review. Counting
 memory-capture claims exposed the 12-cycle lower bound; exhaustive placement
 then produced the matching certificate in Table~\ref{tab:launch-phases}.
 The other three episodes were exposed only when the generated RTL crossed the
-Chisel--CIRCT--Yosys tool boundary. Each repair was rerun through simulation and
+Chisel--CIRCT--Yosys tool boundary. Replacing resettable arrays with synchronous
+banks reduced the iCE40 mapping from 3840 LUTs and 2488 flip-flops to 1174 LUTs,
+444 flip-flops, and 8 RAM blocks. Each repair was rerun through simulation and
 synthesis so that tool compatibility did not silently weaken the timing
 contract.
 
@@ -550,16 +564,16 @@ contract.
   \caption{Tool and analysis feedback that changed the artifact}
   \label{tab:feedback}
   \centering
-  \begin{tabular}{p{0.23\columnwidth}p{0.17\columnwidth}p{0.40\columnwidth}}
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lll@{}}
     \hline
-    Initial issue & Detected by & Retained repair/evidence \\
+    Initial issue & Detector & Repair and evidence \\
     \hline
-    Conservative $F=16$ frame & Resource audit & Exact $F=12$ schedule attaining $C=12$ \\
-    Aggregate router assignment rejected & Yosys & Equivalent scalar input selection \\
-    Resettable arrays used 3840 LUTs, 2488 FFs & iCE40 mapping & Synchronous banks: 1174 LUTs, 444 FFs, 8 RAMs \\
-    Packed local arrays incompatible & CIRCT / Yosys & Compatible array lowering \\
+    Conservative $F=16$ frame & Audit & Exact schedule: $F=C=12$ \\
+    Router aggregate rejected & Yosys & Equivalent scalar input selection \\
+    Costly resettable arrays & iCE40 mapping & Synchronous banks \\
+    Incompatible packed arrays & CIRCT/Yosys & Compatible array lowering \\
     \hline
-  \end{tabular}
+  \end{tabular*}
 \end{table}
 
 \subsection{Application Simulation}
@@ -575,6 +589,39 @@ The test drives the same ready/valid interfaces used by randomized verification
 and checks every response before advancing the dependent computation. The
 cycle count is an execution measurement for this mapping and initial schedule,
 not a claim of application-level worst-case optimality.
+
+\subsection{Independent Component Trials}
+We repeated generation on the TDMA arbiter and bounded FIFO contracts with
+\texttt{gpt-6-astra} at medium reasoning effort. Each trial began in a
+fresh Codex CLI context with the same contract, interface, and toolchain
+requirements. The context received neither the existing implementation
+nor the regression suite. After a failed attempt, the runner allowed up
+to two revisions, each with the preceding implementation and filtered
+tool diagnostics. Simulation feedback identified the failed check by name
+without exposing its implementation. Architectural guidance and changes
+to the contract were excluded during the trials.
+
+The evaluator reused the existing regression suites. The arbiter suite
+checks fixed slot ownership and idle-slot behavior, with 1,000 seeded
+randomized cycles across three configurations. The FIFO suite checks
+ordering and boundary timing, with 2,000 seeded randomized cycles across
+four configurations. Both suites include a deliberate-fault check.
+A passing candidate had to elaborate, pass its suite, pass Verilator lint
+(version 5.048, warnings permitted), and complete generic synthesis and
+iCE40 mapping with Yosys 0.67+post.
+
+The FIFO checker expects zero-valued output data when dequeue-valid is
+low. The contract leaves the data in that state unspecified. The trial
+results therefore measure agreement with the fixed regression suite,
+including this additional convention.
+
+All three candidates for each component passed on the first attempt.
+The six source files had distinct SHA-256 hashes. At the default synthesis
+configurations, the arbiter candidates each mapped to 12 four-input lookup
+tables and the FIFO candidates each mapped to 115. None of the candidates
+required repair or human intervention, so these trials provide no estimate of
+repair effectiveness. An initial CLI startup failure produced no candidate
+and was excluded from the six completed trials.
 
 \section{Discussion}
 The optimality result is deliberately scoped. Equation~\eqref{eq:frame-lower-bound}
@@ -596,23 +643,17 @@ multiple-outstanding transactions and work-conserving use of idle slots would
 improve utilization but require a new timing analysis.
 
 \subsection{Threats to Validity}
-This is a single longitudinal case study using one model version, one reasoning
-setting, and one accumulating conversation. It does not provide a denominator
-of failed attempts, compare models, or distinguish the benefit of long-context
-feedback from the model's initial-generation ability. The human also redirected
+The full mesh was developed in one accumulating conversation. Its history
+provides no denominator for estimating success on independent mesh-generation
+attempts. The human also redirected
 the architecture from per-router arbitration to global static scheduling and
 requested the frame-length audit. Consequently, the proper conclusion is that
 the human--agent process produced this artifact, not that an unaided prompt
-reliably produces it. A controlled follow-up should freeze the prompt and tool
-environment, start multiple independent contexts, retain every attempt, and
-report compile, test, timing-contract, and synthesis success separately.
-The repository includes a draft protocol for these runs. Evaluating each
-first submission before giving the agent diagnostics would establish a
-first-pass baseline. A fixed repair budget and checkers developed in separate
-contexts would then allow us to measure which failures the agent can repair
-from tool output. Human interventions, such as a change to the specification
-or an architectural suggestion, should be logged separately from automated
-diagnostics.
+reliably produces it. The independent trials cover two small components
+and use a later model. A larger study should apply the
+same measurement procedure to several contracts using independently
+developed checkers. It should log interventions such as changes to the
+specification or architectural suggestions separately from tool diagnostics.
 
 The implementation and its tests were generated in the same session, creating
 a risk of correlated misunderstandings. Independent queue and memory models,
@@ -636,10 +677,10 @@ An engineer and a coding agent used explicit contracts and tool feedback to
 produce a synthesizable Chisel system with executable cycle-level checks.
 Simulation checked timing under traffic and backpressure, while synthesis
 exposed compatibility and resource-use problems outside the scope of those
-checks. Human guidance also changed the scheduling architecture. A controlled
-follow-up should measure first-pass success, recovery after tool feedback,
-and the human interventions needed to satisfy the same contracts across
-independent runs.
+checks. Human guidance also changed the scheduling architecture.
+The independent component trials provide a starting point for measuring
+first-pass generation and diagnostic-driven repair. An expanded evaluation
+should test further contracts, including the integrated memory interconnect.
 
 \paragraph{Acknowledgments.}
 OpenAI Codex (model \texttt{gpt-5.6-sol}, medium reasoning setting; accessed
@@ -647,8 +688,12 @@ OpenAI Codex (model \texttt{gpt-5.6-sol}, medium reasoning setting; accessed
 manuscript, including the title, abstract, section text, bibliography
 integration, and \LaTeX{} source, based on prompts and research direction
 supplied by the human author. The paper was prompted and developed through the
-Codex app on an iPad. The author verified all AI-generated results reported in
-this paper.
+Codex app on an iPad. OpenAI Codex with GPT-6 was also used for the ARCS
+revision on 3 December 2026. The independent component trials used
+\texttt{gpt-6-astra} at medium reasoning effort. The author personally
+verified all AI-generated results from the original case study and takes
+full responsibility for the accuracy and interpretation of the results
+reported in this paper.
 
 \ifblind\else
 This paper has been supported by the ODE4EC-PIV project. The ODE4EC-PIV project has received funding from the Chips Joint Undertaking (Chips JU) under Grant Agreement No~101252356, with support from the European Union's Horizon Europe research and innovation programme and the National Funding Authorities of Portugal, Germany, Switzerland, Italy, Austria, Sweden, Spain, and Denmark.
