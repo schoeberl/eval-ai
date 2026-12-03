@@ -1,35 +1,31 @@
-\documentclass[conference]{IEEEtran}
+\documentclass[runningheads]{llncs}
 
 \usepackage[T1]{fontenc}
-\usepackage{cite}
 \usepackage{amsmath,amssymb,amsfonts}
 \usepackage{graphicx}
 \usepackage{textcomp}
 \usepackage{xcolor}
 \usepackage{tikz}
 \usetikzlibrary{positioning}
-\usepackage{balance}
 \usepackage[hidelinks]{hyperref}
 
-% DATE uses double-blind review. Set \blindfalse for the camera-ready version.
+% ARCS main-track review is double-blind. Use \blindfalse for camera-ready.
 \newif\ifblind
 \blindtrue
 
-\title{Prompt-to-Predictable RTL: Evaluating AI-Generated
-Time-Predictable Hardware in Chisel}
+\title{Prompt-to-Predictable RTL: AI-Assisted Design and Validation
+of Chisel Generators}
+\titlerunning{Prompt-to-Predictable RTL}
 
 \ifblind
-  \author{}
+  \author{Anonymous Author}
+  \authorrunning{Anonymous Author}
+  \institute{}
 \else
-  \author{
-    \IEEEauthorblockN{Author Name}
-    \IEEEauthorblockA{
-      \textit{Department or Organization} \\
-      \textit{Institution Name} \\
-      City, Country \\
-      author@example.com
-    }
-  }
+  \author{Martin Schoeberl}
+  \authorrunning{M. Schoeberl}
+  \institute{Technical University of Denmark, Denmark
+    \email{masca@dtu.dk}}
 \fi
 
 \begin{document}
@@ -37,30 +33,22 @@ Time-Predictable Hardware in Chisel}
 \maketitle
 
 \begin{abstract}
-This paper investigates whether a large-language-model coding agent can turn
-natural-language functional and cycle-level contracts into synthesizable,
-time-predictable hardware. The agent generated a progression of Chisel
-components, their executable checks, synthesis flow, and a complete read/write
-memory network-on-chip connecting 12 processors and four memories on a
-registered 4$\times$4 mesh. To make the experiment technically substantive,
-the final artifact includes an exact elaboration-time scheduler for complete
-round-trip circuits. For maximum per-frame resource load $C$, any cyclic
-schedule requires $F\geq C$. Each memory request-capture resource is used by
-all 12 processor circuits, so $C=12$; the generated scheduler places all 48
-circuits at $F=12$, attaining the bound. With maximum distance $D=5$, an
-accepted transaction has the traffic-independent response-valid bound
-$F+2D+4=26$ cycles. All 35 tests pass, including randomized traffic and
-deliberately faulty variants, and Verilator plus generic and iCE40 synthesis
-accept the generated RTL. Frames of 12, 14, and 16 cycles execute a mapped
-dot product in 227, 199, and 207 cycles, showing that minimum worst-case latency
-does not imply minimum application time. This single longitudinal experiment
-demonstrates feasibility, not an LLM success rate or general correctness.
+How can engineers tell whether a coding agent has generated hardware that
+meets its cycle-level requirements? We study a workflow in which an engineer
+sets requirements and redirects the design, while an agent writes and revises
+parameterized Chisel generators, test code, and synthesis scripts. The case
+study progresses from arbitration and buffering to a read/write memory
+network-on-chip. Validation checks data and timing under traffic and
+backpressure, tests whether the checkers detect deliberate timing faults,
+and runs lint and synthesis on emitted RTL. The final artifact passes 35
+tests and meets a 26-cycle response bound on the tested mesh traces. The
+case study documents how architectural feedback and downstream tool failures
+led to design revisions. It provides feasibility evidence from one guided
+session and motivates a controlled comparison of first-pass generation and
+diagnostic-driven repair.
+\keywords{AI-assisted hardware design \and Chisel \and Hardware generators
+  \and Cycle-level verification \and Time predictability}
 \end{abstract}
-
-\begin{IEEEkeywords}
-real-time systems, time predictability, network-on-chip, static scheduling,
-time-division multiplexing, Chisel
-\end{IEEEkeywords}
 
 \section{Introduction}
 Large language models can generate register-transfer-level designs, but
@@ -78,7 +66,7 @@ arbitration, but a memory transaction is not merely a one-way message: its
 response must enter the reverse path consistently with memory latency, and
 cyclic reservations must remain conflict-free across frames.
 
-We address this problem with a distributed round-trip schedule. For every
+The case-study implementation uses a distributed round-trip schedule. For every
 processor--memory pair, an offline scheduler reserves request injection, one
 registered transfer per hop, memory delivery, synchronous access, return
 injection, the reverse path, and processor delivery. Each router stores only
@@ -94,16 +82,12 @@ debug, and validate the Scala programs that themselves generate the hardware.
 The evaluated result therefore includes both AI-generated generator code and
 the family of RTL circuits produced by elaborating that code.
 
-The contributions are threefold. First, we report an end-to-end
-prompt-to-hardware experiment with explicit contracts, progressive integration,
-independent executable models, seeded randomized traffic, fault injection,
-lint, and synthesis. Second, the generated artifact is itself a substantive
-design: a read/write memory NoC with a resource-congestion lower bound and an
-exact scheduler that attains it for all 48 circuits of a 4$\times$4 mesh.
-Third, we compare 12-, 14-, and 16-cycle schedules in response bound, trace
-throughput, application time, and synthesized structure. The work makes no
-formal-correctness or population-level LLM claim; conclusions are limited to
-this artifact, the tested parameters and traces, and the stated tool versions.
+We describe how cycle-level contracts were turned into executable checks
+and how human design decisions and tool diagnostics each shaped the
+generated code. The resulting evidence spans functional and timing tests,
+deliberate faults, and synthesis. The memory NoC is the integration case
+study. Its schedule certificate and response bound give the evaluation
+specific properties to check across the generated scheduler and RTL.
 
 \section{Related Work}
 VerilogEval and RTLLM established simulator-backed benchmarks for LLM RTL
@@ -142,10 +126,9 @@ a complete memory operation with a synchronously timed return.
 
 The T-CREST memory NoC couples processor requests to a shared memory path with
 time-predictable service \cite{t-crest:memnoc}, and later work distributes
-shared memory across a multicore system \cite{t-crest:tpdistmem:2018}. Our work
-differs in reserving the complete request and response path for every
-processor--memory pair in a bidirectional mesh and in attaining the resource
-congestion bound for the complete round-trip trace. The wider T-CREST platform
+shared memory across a multicore system \cite{t-crest:tpdistmem:2018}. These
+designs provide context for the timing requirements of the case study.
+The wider T-CREST platform
 illustrates how predictable processors, memories, and interconnects form a
 complete time-critical multicore \cite{t-crest:designtest2018}. Chisel provides parameterized
 construction and elaboration-time generation of the resulting router tables
@@ -223,16 +206,18 @@ design were produced in the same agent session.
 The reported versions, seeds, topology, frame lengths, launch-phase
 certificate, and application mapping are fixed in the repository. Commands for
 testing, linting, generic synthesis, and iCE40 technology mapping are scripted.
-The anonymized review artifact, including the Chisel generators, executable
-tests, synthesis scripts, specifications, and schedule certificate, is
-available at \url{https://anonymous.4open.science/r/artifact-7BB9/}.
-The final version of the paper will replace the anonymized review link with a
-link to the original public GitHub repository.
+\ifblind
+The final version of the paper will link to the public source repository.
+\else
+The Chisel generators, executable tests, synthesis scripts, specifications,
+and schedule certificate are available at
+\url{https://github.com/schoeberl/eval-ai}.
+\fi
 This supports repetition of the reported experiment, but it is not a controlled
 study of model reliability: prompts evolved with the artifact, and no fresh
 context was used to measure independent success probability.
 
-\section{Artifact and Schedule Construction}
+\section{Case Study: Memory NoC}
 
 \subsection{\texorpdfstring{4$\times$4}{4x4} Demonstrator}
 Figure~\ref{fig:mesh-setup} shows the implemented system.
@@ -551,9 +536,9 @@ of uniformly higher average throughput.
   \end{tabular}
 \end{table}
 
-Table~\ref{tab:feedback} records four consequential feedback episodes rather
-than hiding them behind the final successful result. The original 16-cycle
-frame was functionally correct but lacked an optimality argument. Counting
+Table~\ref{tab:feedback} separates an architectural investigation prompted by
+the engineer from three issues discovered by the toolchain. The engineer
+questioned the 16-cycle frame and asked for an architectural review. Counting
 memory-capture claims exposed the 12-cycle lower bound; exhaustive placement
 then produced the matching certificate in Table~\ref{tab:launch-phases}.
 The other three episodes were exposed only when the generated RTL crossed the
@@ -621,6 +606,13 @@ the human--agent process produced this artifact, not that an unaided prompt
 reliably produces it. A controlled follow-up should freeze the prompt and tool
 environment, start multiple independent contexts, retain every attempt, and
 report compile, test, timing-contract, and synthesis success separately.
+The repository includes a draft protocol for these runs. Evaluating each
+first submission before giving the agent diagnostics would establish a
+first-pass baseline. A fixed repair budget and checkers developed in separate
+contexts would then allow us to measure which failures the agent can repair
+from tool output. Human interventions, such as a change to the specification
+or an architectural suggestion, should be logged separately from automated
+diagnostics.
 
 The implementation and its tests were generated in the same session, creating
 a risk of correlated misunderstandings. Independent queue and memory models,
@@ -640,36 +632,30 @@ separate the demonstrated feasibility and timing argument from broader claims
 about scalability or implementation quality.
 
 \section{Conclusion}
-This prompt-to-hardware experiment produced a synthesizable Chisel hierarchy,
-executable validation, and a distributed static schedule for complete memory
-transactions in a registered 4$\times$4 mesh. The generated design attains the
-congestion lower bound $F\geq C=12$ for 48 processor--memory circuits and gives
-a 26-cycle traffic-independent response bound. Randomized tests exercise
-spatial concurrency without violating the distance-specific bounds, while the
-three-frame comparison shows that minimizing worst-case response time need not
-minimize mapped-application time. The result is evidence that an LLM agent can
-help produce technically substantive time-predictable hardware, but a single
-successful artifact cannot establish reliability across prompts or models.
-Future work will add controlled independent generations, byte enables,
-transaction tags, stronger schedule objectives, and place-and-route frequency
-measurements.
+An engineer and a coding agent used explicit contracts and tool feedback to
+produce a synthesizable Chisel system with executable cycle-level checks.
+Simulation checked timing under traffic and backpressure, while synthesis
+exposed compatibility and resource-use problems outside the scope of those
+checks. Human guidance also changed the scheduling architecture. A controlled
+follow-up should measure first-pass success, recovery after tool feedback,
+and the human interventions needed to satisfy the same contracts across
+independent runs.
 
-\section*{Acknowledgment}
+\paragraph{Acknowledgments.}
 OpenAI Codex (model \texttt{gpt-5.6-sol}, medium reasoning setting; accessed
 21 August 2026) was used to generate all research code and the entire
 manuscript, including the title, abstract, section text, bibliography
 integration, and \LaTeX{} source, based on prompts and research direction
 supplied by the human author. The paper was prompted and developed through the
-Codex app on an iPad.
+Codex app on an iPad. The author verified all AI-generated results reported in
+this paper.
 
+\ifblind\else
 This paper has been supported by the ODE4EC-PIV project. The ODE4EC-PIV project has received funding from the Chips Joint Undertaking (Chips JU) under Grant Agreement No~101252356, with support from the European Union's Horizon Europe research and innovation programme and the National Funding Authorities of Portugal, Germany, Switzerland, Italy, Austria, Sweden, Spain, and Denmark.
+\fi
 
 
-\clearpage
-\section*{References}
-\balance
-\renewcommand{\refname}{}
-\bibliographystyle{IEEEtran}
+\bibliographystyle{splncs04}
 \bibliography{msbib,ai-rtl}
 
 \end{document}
